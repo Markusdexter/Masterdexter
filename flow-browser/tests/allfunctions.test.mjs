@@ -87,11 +87,11 @@ test("presence: static control inventory is exactly the audited set", () => {
   const buttons = [...html.matchAll(/<button id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(buttons.sort(), ["append-log","archive-audit","back","cloud-toggle","dismiss-onboarding",
     "export-audit","forward","go","new-tab","palette-btn","reload","request-approval","save-page-text",
-    "send","step-approve","step-ask","step-tab","vault-btn"].sort());
+    "send","step-approve","step-ask","step-tab","vault-btn","verify-audit"].sort());
   const inputs = [...html.matchAll(/<input id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(inputs.sort(), ["address","approval-action","approval-detail",
     "chat-input","log-changed","palette-input","vault-input"].sort());
-  assert.deepEqual([...html.matchAll(/<textarea id="([\w-]+)"/g)].map(m => m[1]), ["page-text","audit-export"]);
+  assert.deepEqual([...html.matchAll(/<textarea id="([\w-]+)"/g)].map(m => m[1]), ["page-text","audit-export","audit-import"]);
   const chips = [...html.matchAll(/data-act="chip" data-text="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(chips, ["Summarize this tab","Fact-check this page","Compare tabs","Explain like I'm new"]);
 });
@@ -1034,4 +1034,45 @@ test("hour-25 audit export/archive: export unmutating, archive anchored", async 
   assert.equal(good.lastError, "");
   assert.equal(good.audit.length, 1);
   assert.equal(good.audit[0].kind, "audit-archive");
+});
+
+// hour-26: audit import/verify UI — verify-only. Pasted export is
+// checked (digest+chain+anchors) and its relation to the live chain
+// stated; nothing merges, dispatches or audits (read-only), tampered/
+// garbage/oversize refused with reason, state byte-identical.
+test("hour-26 audit verify UI: verify-only, relation honest, refusals", async () => {
+  const b = await boot();
+  b.els["new-tab"].click(); b.els["new-tab"].click();
+  b.els["export-audit"].click();
+  const text = b.els["audit-export"].value;
+  assert.ok(b.els["verify-audit"], "verify button exists");
+  assert.ok(b.els["audit-import"], "import textarea exists");
+  const before = JSON.stringify(b.state());
+  b.els["audit-import"].value = text;
+  b.els["verify-audit"].click();
+  assert.match(b.els["audit-verify-note"].textContent, /verified.*2 entries/i);
+  assert.match(b.els["audit-verify-note"].textContent, /matches current/i);
+  assert.equal(JSON.stringify(b.state()), before, "verify mutates nothing");
+  // Tampered detail: refused, state untouched.
+  const tampered = text.replace(/new-tab|tab/, "forged-kind-x");
+  b.els["audit-import"].value = tampered === text ? text.replace("2", "9") : tampered;
+  b.els["verify-audit"].click();
+  assert.match(b.els["audit-verify-note"].textContent, /refused|mismatch|broken/i);
+  assert.equal(JSON.stringify(b.state()), before);
+  // Garbage + empty + oversize refused before/without parse damage.
+  for (const bad of ["not json", "", "x".repeat(8_000_001)]) {
+    b.els["audit-import"].value = bad;
+    b.els["verify-audit"].click();
+    assert.match(b.els["audit-verify-note"].textContent, /refused/i, `refused: ${bad.slice(0,12)}`);
+  }
+  assert.equal(JSON.stringify(b.state()), before);
+  // After archive, same export verifies as the archived anchor.
+  b.els["export-audit"].click();
+  b.els["archive-audit"].click();
+  assert.equal(b.state().audit.length, 1);
+  b.els["audit-import"].value = text;
+  b.els["verify-audit"].click();
+  assert.match(b.els["audit-verify-note"].textContent, /verified.*2 entries/i);
+  assert.match(b.els["audit-verify-note"].textContent, /archived anchor/i);
+  assert.equal(b.state().audit.length, 1, "verify never restores/merges");
 });

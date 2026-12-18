@@ -85,6 +85,9 @@
     <button id="archive-audit">Archive exported audit</button></div>
     <p id="audit-export-note" class="muted">Export first: archive only replaces exactly what was exported, seeding a new chain with its head anchor. The shell cannot prove you saved the download — archiving is your assertion that you kept it.</p>
     <textarea id="audit-export" rows="3" readonly placeholder="Export text appears here only if download is unavailable"></textarea>
+    <textarea id="audit-import" rows="3" placeholder="Paste a saved audit export here to verify it (verify-only: never merged into the live chain)"></textarea>
+    <div class="row"><button id="verify-audit">Verify pasted audit export</button></div>
+    <p id="audit-verify-note" class="muted">Verification checks digest, chain and anchors, and states how the export relates to the current chain. It changes nothing.</p>
   </aside>
 </main>
 <footer id="status"></footer>

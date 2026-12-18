@@ -1,4 +1,4 @@
-import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS } from "./core.mjs";
+import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, verifyAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS } from "./core.mjs";
 import { createActorLease, requestApproval, decideApproval, executeAction, revokeLease } from "./actor.mjs";
 
 const KEY = "flow-browser-state-v1";
@@ -334,6 +334,23 @@ $("archive-audit").onclick = () => {
   dispatch({ type: "ARCHIVE_AUDIT", expectedHead: exportedAudit.head,
     expectedEntries: exportedAudit.entries });
   if (!state.lastError) { exportedAudit = null; $("audit-export").value = ""; render(); }
+};
+
+// hour-26: verify-only import. No dispatch, no audit entry, no merge:
+// a pasted export can prove itself, never rewrite live evidence.
+$("verify-audit").onclick = () => {
+  const text = $("audit-import").value ?? "";
+  const note = $("audit-verify-note");
+  if (!text.trim()) { note.textContent = "audit verify refused: paste an export first"; return; }
+  if (text.length > 8_000_000) { note.textContent = "audit verify refused: export too large (max 8,000,000 chars)"; return; }
+  const r = verifyAuditExport(text);
+  if (!r.ok) { note.textContent = `audit verify refused: ${r.reason}`; return; }
+  const relation = r.head === auditHead(state.audit) && r.entries === state.audit.length
+    ? "matches current chain exactly"
+    : state.audit[0]?.kind === "audit-archive" && state.audit[0].evidence?.includes(`head=${r.head}`)
+      ? "is the archived anchor of the current chain"
+      : "verified standalone; does not match current chain (not merged)";
+  note.textContent = `audit export verified: ${r.entries} entries, head ${r.head.slice(0, 12)}… — ${relation}. Nothing changed.`;
 };
 
 fetch("BUILD-LOG.md").then(r => r.ok ? r.text() : Promise.reject(new Error(String(r.status))))

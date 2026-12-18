@@ -183,3 +183,11 @@ ARCHIVE_AUDIT fail-closed on empty/broken/forged anchor, bypasses the
 audit cap (it is the remedy), seeds new chain with entries+head
 anchor. Honest limit: download-save unprovable, labelled in UI.
 Pinned by hour-25 test in tests/allfunctions.test.mjs. WARN stays.
+
+## hour-26 audit import/verify UI (2026-12-19 00:00 CET)
+Verify pasted audit export button + textarea: verifyAuditExport
+(digest + chain + head/count anchors), relation stated (matches
+current / archived anchor / standalone-not-merged), empty/oversize
+(>8M chars, refused before parse)/tampered/garbage refused with
+reason. Verify-only: no dispatch, no audit entry, no merge/restore,
+state byte-identical (pinned). Pinned by hour-26 test. WARN stays.

@@ -800,3 +800,31 @@ status: WARN
 - Next hour-26: push read-back; then sensitive-action plan UI or
   audit import/verify UI by queue.
 status: WARN
+
+## hour-26 audit import/verify UI — claimed 2026-12-19 00:00 CET
+Files: src/app.mjs, src/audit.mjs, index.html, tests/allfunctions.test.mjs,
+README.md, ALLFUNCTIONS-AUDIT.md. HARD: verify-only, never merges/restores
+into live chain (evidence forgery risk); no dispatch/audit entry (read);
+oversize refused before parse; tampered/garbage refused with reason;
+relation to current chain stated honestly; branch-only batch push after,
+no main without per-action; WARN stays.
+status: WARN
+- Baseline measured: 161 pass/0 fail. rustc/cargo/ollama/llama-cli absent.
+- RED first: hour-26 test failed (no verify button).
+- Fix: paste textarea + Verify button -> verifyAuditExport (digest +
+  chain + anchors); relation stated (matches current / archived anchor /
+  standalone-not-merged); empty/oversize (>8M chars, before parse)/
+  tampered/garbage refused with reason; no dispatch/audit/merge.
+- GREEN: hour-26 1/1 (matches, tamper, garbage/empty/oversize, archived
+  anchor, state byte-identical); inventory pin updated deliberately;
+  full suite 162 pass/0 fail, run twice identical. Adversarial probe:
+  count-forge, digest-recomputed-forge, array/null all refused.
+- Residual: paste-only (no file picker yet); verify proves internal
+  consistency, not who exported it (unsigned until Rust Broker).
+  Tauri/Rust + local AI absent (measured), Windows WebView2 = Manager
+  PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, main 89c13e08 verified, stage sync +
+  secret grep clean, no main without per-action approval).
+- Next hour-27: push read-back; then sensitive-action plan UI.
+status: WARN

@@ -48,7 +48,10 @@ local-AI limits, URL policy.
   digest; tamper/truncation detectable), and archive only replaces
   exactly the exported head+count, seeding the new chain with that
   anchor. The shell cannot prove the download was saved — archiving is
-  the user's assertion they kept it, labelled in the UI. A separate
+  the user's assertion they kept it, labelled in the UI. Verify pasted
+export (hour-26) checks a saved export (digest + chain + anchors) and
+states its relation to the current chain — verify-only, never merged
+or restored into live evidence. A separate
   Run click (hour-23) executes exactly one
   bounded Actor action — local measured analysis of the active tab's
   saved page text through lease+Broker gates — and records a WARN
