@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  sha256Hex, issueToken, brokerCheck, validateEnvelope,
+  sha256Hex, issueToken, brokerCheck, validateEnvelope, OUTPUT_CONTRACT, DENY_ALWAYS,
   createAudit, appendAudit, verifyAudit, sanitizePageText,
   normalizeAddress, createShellState, shellReduce,
   serializeState, deserializeState, analyzeText, localReply,
@@ -39,8 +39,8 @@ test("broker: network allowlist and action/file caps", () => {
 });
 
 test("envelope validation rejects missing fields", () => {
-  const good = { taskId: "t1", goal: "g", constraints: [], outputContract: "summary",
-    maxTokens: 8000, allow: [], deny: [], successCriteria: ["s"], failureCriteria: ["f"] };
+  const good = { taskId: "t1", goal: "g", constraints: [], outputContract: OUTPUT_CONTRACT,
+    maxTokens: 8000, allow: [], deny: [...DENY_ALWAYS], successCriteria: ["s"], failureCriteria: ["f"] };
   assert.equal(validateEnvelope(good).ok, true);
   assert.equal(validateEnvelope({ ...good, goal: "" }).ok, false);
   assert.equal(validateEnvelope(null).ok, false);
@@ -49,8 +49,8 @@ test("envelope validation rejects missing fields", () => {
 
 test("audit append-only hash chain detects tamper", () => {
   let a = createAudit();
-  a = appendAudit(a, { kind: "approval", detail: "approve t1" }, NOW);
-  a = appendAudit(a, { kind: "deny", detail: "vault" }, NOW + 1);
+  a = appendAudit(a, { kind: "approval", detail: "approve t1", evidence: "approval=t1 decision=approved", taskId: "t1" }, NOW);
+  a = appendAudit(a, { kind: "deny", detail: "vault", evidence: "path=/vault/ deny-list", taskId: "t1" }, NOW + 1);
   assert.equal(a.length, 2);
   assert.equal(verifyAudit(a).ok, true);
   const tampered = a.map((e, i) => i === 0 ? { ...e, detail: "changed" } : e);

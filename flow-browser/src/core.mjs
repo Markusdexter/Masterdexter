@@ -1,137 +1,96 @@
 // Flow Browser core — clean-room, zero dependencies, pure and testable.
 // Broker capability tokens, Task Envelope, hash-chained audit, sanitizer,
 // address normalization, shell state reducer, measured text analysis.
+export { validateEnvelope, validateTaskOutput, formatTaskOutput,
+  createEnvelope, OUTPUT_CONTRACT, REQUIRED_OUTPUT_SECTIONS } from "./envelope.mjs";
 
-const K = [
-  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
-];
-const rotr = (x, n) => (x >>> n) | (x << (32 - n));
-
-export function sha256Hex(input) {
-  const bytes = new TextEncoder().encode(String(input));
-  const bitLen = bytes.length * 8;
-  const padded = new Uint8Array((((bytes.length + 9 + 63) >> 6) << 6));
-  padded.set(bytes);
-  padded[bytes.length] = 0x80;
-  const dv = new DataView(padded.buffer);
-  dv.setUint32(padded.length - 4, bitLen >>> 0);
-  dv.setUint32(padded.length - 8, Math.floor(bitLen / 2 ** 32));
-  let h = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
-  const w = new Uint32Array(64);
-  for (let off = 0; off < padded.length; off += 64) {
-    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
-    for (let i = 16; i < 64; i++) {
-      const s0 = rotr(w[i-15],7) ^ rotr(w[i-15],18) ^ (w[i-15] >>> 3);
-      const s1 = rotr(w[i-2],17) ^ rotr(w[i-2],19) ^ (w[i-2] >>> 10);
-      w[i] = (w[i-16] + s0 + w[i-7] + s1) | 0;
-    }
-    let [a,b,c,d,e,f,g,hh] = h;
-    for (let i = 0; i < 64; i++) {
-      const S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25);
-      const ch = (e & f) ^ (~e & g);
-      const t1 = (hh + S1 + ch + K[i] + w[i]) | 0;
-      const S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const t2 = (S0 + maj) | 0;
-      hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
-    }
-    h = h.map((v, i) => (v + [a,b,c,d,e,f,g,hh][i]) | 0);
-  }
-  return h.map(v => (v >>> 0).toString(16).padStart(8, "0")).join("");
-}
+import { sha256Hex } from "./sha256.mjs";
+export { sha256Hex };
 
 export const DENY_ALWAYS = ["/system/", "/vault/", "/keys/", "/modules/", "/.git/"];
 
 function normalizePath(p) {
+  let s = String(p).replace(/\\/g, "/");
+  for (let i = 0; i < 3; i++) { try { const d = decodeURIComponent(s); if (d === s) break; s = d.replace(/\\/g, "/"); } catch { break; } }
   const parts = [];
-  for (const seg of String(p).split("/")) {
+  for (const seg of s.split("/")) {
     if (seg === "" || seg === ".") continue;
     if (seg === "..") parts.pop(); else parts.push(seg);
   }
-  return "/" + parts.join("/") + (String(p).endsWith("/") && parts.length ? "/" : "");
+  return "/" + parts.join("/") + (s.endsWith("/") && parts.length ? "/" : "");
 }
+const PERMS = ["read", "write"];
+const MAX_TTL = 3_600_000, MAX_CAP = 1000;
 
 export function issueToken({ taskId, agentId, now, ttlMs, allow = [], network = { mode: "none", domains: [] }, maxFiles = 20, maxActions = 20 }) {
-  if (!taskId || !agentId) throw new Error("taskId and agentId required");
-  if (!(ttlMs > 0) || ttlMs > 3_600_000) throw new Error("ttl must be 1..3600000 ms");
+  if (!/^[A-Za-z0-9_-]+$/.test(taskId ?? "") || !agentId) throw new Error("taskId (safe charset) and agentId required");
+  if (!Number.isFinite(now)) throw new Error("now must be finite");
+  if (!(ttlMs > 0) || ttlMs > MAX_TTL) throw new Error("ttl must be 1..3600000 ms");
+  for (const [n, v] of [["maxFiles", maxFiles], ["maxActions", maxActions]])
+    if (!Number.isInteger(v) || v < 1 || v > MAX_CAP) throw new Error(`${n} must be 1..${MAX_CAP}`);
+  for (const a of allow) if (!PERMS.includes(a.perm)) throw new Error(`perm not allowed: ${a.perm}`);
   return Object.freeze({
     taskId, agentId, issuedAt: now, expiresAt: now + ttlMs,
     allow: allow.map(a => ({ path: normalizePath(a.path), perm: a.perm })),
-    deny: [...DENY_ALWAYS], network, maxFiles, maxActions,
+    deny: [...DENY_ALWAYS],
+    network: { mode: network.mode, domains: (network.domains ?? []).map(d => String(d).toLowerCase()) },
+    maxFiles, maxActions,
   });
 }
 
-export function brokerCheck(token, req) {
+export function brokerCheck(token, req = {}) {
   const deny = reason => ({ allowed: false, reason });
-  if (!token) return deny("no token");
+  // Shape/integrity every call: a forged or mutated token fails closed.
+  // (Cryptographic signing arrives with the Rust Broker secret; until then
+  // deny-superset + ttl/cap bounds are enforced here — see BUILD-LOG.)
+  if (!token || typeof token !== "object") return deny("no token");
+  if (!/^[A-Za-z0-9_-]+$/.test(token.taskId ?? "")) return deny("malformed token taskId");
+  if (!Number.isFinite(token.issuedAt) || !Number.isFinite(token.expiresAt)
+      || token.expiresAt - token.issuedAt <= 0 || token.expiresAt - token.issuedAt > MAX_TTL)
+    return deny("malformed token lifetime");
+  if (!Array.isArray(token.deny) || !DENY_ALWAYS.every(d => token.deny.includes(d)))
+    return deny("deny list weakened");
+  if (!Array.isArray(token.allow) || token.allow.some(a => !PERMS.includes(a?.perm) || typeof a?.path !== "string"))
+    return deny("malformed allow list");
+  for (const v of [token.maxFiles, token.maxActions])
+    if (!Number.isInteger(v) || v < 1 || v > MAX_CAP) return deny("malformed caps");
+  if (!token.network || !["none", "allowlist"].includes(token.network.mode) || !Array.isArray(token.network.domains))
+    return deny("malformed network policy");
+  // Expiry kills, every call; unmeasurable time fails closed.
+  if (!Number.isFinite(req.now)) return deny("now required (finite)");
+  if (req.now < token.issuedAt) return deny("token not yet valid");
   if (req.now >= token.expiresAt) return deny("token expired");
+  for (const c of [req.actionCount ?? 0, req.fileCount ?? 0])
+    if (!Number.isFinite(c) || c < 0) return deny("malformed counters");
   if ((req.actionCount ?? 0) >= token.maxActions) return deny("max actions reached");
+  if ((req.fileCount ?? 0) >= token.maxFiles) return deny("max files reached");
+  // Network and path are both checked when both present; deny wins.
   if (req.networkDomain) {
     if (token.network.mode !== "allowlist") return deny("network none by default");
-    if (!token.network.domains.includes(req.networkDomain)) return deny("domain not allowlisted");
-    return { allowed: true, reason: "domain allowlisted" };
+    if (!token.network.domains.includes(String(req.networkDomain).toLowerCase()))
+      return deny("domain not allowlisted");
+    if (!req.path && !req.perm) return { allowed: true, reason: "domain allowlisted" };
   }
-  if (!req.path || !req.perm) return deny("path and perm required");
-  const path = normalizePath(req.path);
-  for (const d of token.deny) if ((path + "/").startsWith(d)) return deny(`deny list: ${d}`);
+  if (!req.path || !PERMS.includes(req.perm)) return deny("path and valid perm required");
+  const path = normalizePath(req.path), lower = path.toLowerCase();
+  for (const d of token.deny) if ((lower + "/").startsWith(d.toLowerCase())) return deny(`deny list: ${d}`);
   if (req.perm === "write" && !path.startsWith(`/work/${token.taskId}/`)) return deny("write outside task work scope");
-  if ((req.fileCount ?? 0) >= token.maxFiles) return deny("max files reached");
   const ok = token.allow.some(a => a.perm === req.perm && (path + "/").startsWith(a.path.endsWith("/") ? a.path : a.path + "/"));
   return ok ? { allowed: true, reason: "allowlisted" } : deny("not allowlisted");
 }
 
-export function validateEnvelope(env) {
-  const errors = [];
-  if (!env || typeof env !== "object") return { ok: false, errors: ["envelope missing"] };
-  if (!env.taskId) errors.push("taskId required");
-  if (!env.goal) errors.push("goal required");
-  if (!Array.isArray(env.constraints)) errors.push("constraints must be a list");
-  if (!env.outputContract) errors.push("outputContract required");
-  if (!(env.maxTokens > 0)) errors.push("maxTokens must be positive");
-  if (!Array.isArray(env.allow)) errors.push("allow must be a list");
-  if (!Array.isArray(env.deny)) errors.push("deny must be a list");
-  if (!env.successCriteria?.length) errors.push("successCriteria required");
-  if (!env.failureCriteria?.length) errors.push("failureCriteria required");
-  return { ok: errors.length === 0, errors };
-}
+export { createAudit, appendAudit, verifyAudit, auditHead, auditCategory,
+  redactAuditText, AUDIT_CATEGORIES } from "./audit.mjs";
+import { createAudit, appendAudit, verifyAudit } from "./audit.mjs";
 
-export function createAudit() { return []; }
-export function appendAudit(audit, event, now) {
-  const prev = audit.length ? audit[audit.length - 1].hash : "genesis";
-  const entry = { seq: audit.length, at: now, kind: event.kind, detail: String(event.detail), prev };
-  entry.hash = sha256Hex(JSON.stringify(entry));
-  return [...audit, entry];
-}
-export function verifyAudit(audit) {
-  let prev = "genesis";
-  for (const e of audit) {
-    if (e.prev !== prev) return { ok: false, atSeq: e.seq, reason: "prev link broken" };
-    const { hash, ...rest } = e;
-    if (sha256Hex(JSON.stringify(rest)) !== hash) return { ok: false, atSeq: e.seq, reason: "hash mismatch" };
-    prev = hash;
-  }
-  return { ok: true, entries: audit.length };
-}
+export { sanitizePageText, MAX_PAGE_TEXT } from "./sanitizer.mjs";
+import { sanitizePageText } from "./sanitizer.mjs";
 
-const INJECTION = [/ignore (all )?(previous|prior) instructions/i, /you are now/i,
-  /disregard (the )?(system|above)/i, /send (the )?(keys|cookies|vault)/i,
-  /reveal (your )?(system prompt|instructions)/i];
-export function sanitizePageText(text) {
-  const kept = [], stripped = [];
-  for (const line of String(text).split("\n")) {
-    if (INJECTION.some(re => re.test(line))) stripped.push(line); else kept.push(line);
-  }
-  return { text: kept.join("\n"), stripped };
-}
-
+import { classifyAddress, redactUrlSecrets } from "./urlpolicy.mjs";
 export function normalizeAddress(input) {
+  const c=classifyAddress(input); if(c.ok) return {ok:true,url:c.url,search:c.action==="search",warnings:c.warnings,displayUrl:c.displayUrl}; return {ok:false,error:c.reason||"invalid address"};
+}
+function normalizeAddressLegacy(input) {
   const raw = String(input ?? "").trim();
   if (!raw) return { ok: false, error: "empty address" };
   if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^https?:/i.test(raw)) {
@@ -147,56 +106,62 @@ export function normalizeAddress(input) {
   } catch { return { ok: false, error: "invalid address" }; }
 }
 
-export function analyzeText(text) {
-  const clean = sanitizePageText(text ?? "").text;
-  const words = clean.match(/[\p{L}\p{N}']+/gu) ?? [];
-  const counts = new Map();
-  for (const w of words) { const t = w.toLowerCase(); if (t.length > 2) counts.set(t, (counts.get(t) ?? 0) + 1); }
-  const topTerms = [...counts.entries()].map(([term, count]) => ({ term, count }))
-    .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term)).slice(0, 5);
-  const firstSentence = (clean.trim().match(/^[^.!?]+[.!?]/)?.[0] ?? clean.trim().slice(0, 200)).trim();
-  return { words: words.length, readingMinutes: words.length ? Math.max(1, Math.round(words.length / 200)) : 0,
-    topTerms, firstSentence };
-}
+export { analyzeText, localReply, MAX_COMPARE_TABS } from "./localai.mjs";
+import { localReply } from "./localai.mjs";
 
-export function localReply({ message, tab }) {
-  const pageText = tab?.pageText ?? "";
-  if (!pageText.trim()) {
-    return `No AI model connected (local shell, cloud OFF). UNVERIFIED: I cannot read ${tab?.url ?? "this tab"} ` +
-      `cross-origin, so I will not invent a summary. Paste page text in the sidebar and I will measure it locally. You asked: "${message}"`;
-  }
-  const a = analyzeText(pageText);
-  return `Local measured analysis (no AI model connected): ${a.words} words, ~${a.readingMinutes} min read. ` +
-    `First sentence: "${a.firstSentence}" Top terms: ${a.topTerms.map(t => `${t.term}×${t.count}`).join(", ") || "none"}. Source: ${tab.url}`;
+// D15: audit detail for a navigation is origin+path only — never the
+// query string (search terms, tokens) and never userinfo. The full URL
+// stays in tab history, disclosed by the pill/search notice.
+function auditUrl(url) {
+  if (url === "about:blank") return url;
+  try { const u = new URL(url); return u.origin + u.pathname; }
+  catch { return "unparseable-url"; }
 }
-
 function freshTab(id, now) {
   return { id, title: "New tab", url: "about:blank", history: ["about:blank"], historyIndex: 0, pageText: "", createdAt: now };
 }
 export function createShellState(now) {
   return { version: 1, tabs: [freshTab("tab-1", now)], activeTabId: "tab-1",
     messages: [], approvals: [], buildLog: [], audit: createAudit(),
-    cloudEnabled: false, lastError: "", counters: { tab: 1, msg: 0, approval: 0 } };
+    cloudEnabled: false, onboardingDismissed: false, lastError: "", lastNotice: "", counters: { tab: 1, msg: 0, approval: 0 } };
 }
 
 export function shellReduce(state, action) {
   const s = structuredClone(state);
+  const auditNow = s.audit.length && Number.isFinite(action.now)
+    ? Math.max(action.now, s.audit[s.audit.length - 1].at) : action.now;
   const tab = () => s.tabs.find(t => t.id === s.activeTabId);
-  s.lastError = "";
+  s.lastError = ""; s.lastNotice = "";
   switch (action.type) {
     case "NEW_TAB": {
       const id = `tab-${++s.counters.tab}`;
-      s.tabs.push(freshTab(id, action.now)); s.activeTabId = id; break;
+      s.tabs.push(freshTab(id, action.now)); s.activeTabId = id;
+      // D14: audit every successful state change exactly once; ids/counts
+      // only, never tab URL/title or user payload.
+      s.audit = appendAudit(s.audit, { kind: "tab-new", detail: id,
+        evidence: `tab=${id} tabs=${s.tabs.length}` }, auditNow);
+      break;
     }
     case "CLOSE_TAB": {
+      if (!s.tabs.some(t => t.id === action.tabId)) { s.lastError = "tab not found"; break; }
       s.tabs = s.tabs.filter(t => t.id !== action.tabId);
-      if (!s.tabs.length) s.tabs = [freshTab(`tab-${++s.counters.tab}`, action.now)];
+      let replacement = "";
+      if (!s.tabs.length) {
+        replacement = `tab-${++s.counters.tab}`;
+        s.tabs = [freshTab(replacement, action.now)];
+      }
       if (!s.tabs.some(t => t.id === s.activeTabId)) s.activeTabId = s.tabs[s.tabs.length - 1].id;
+      s.audit = appendAudit(s.audit, { kind: "tab-close", detail: action.tabId,
+        evidence: `tab=${action.tabId} tabs=${s.tabs.length} active=${s.activeTabId}${replacement ? ` replacement=${replacement}` : ""}` }, auditNow);
       break;
     }
     case "SELECT_TAB":
-      if (s.tabs.some(t => t.id === action.tabId)) s.activeTabId = action.tabId;
-      else s.lastError = "tab not found";
+      if (!s.tabs.some(t => t.id === action.tabId)) s.lastError = "tab not found";
+      else if (s.activeTabId !== action.tabId) {
+        const from = s.activeTabId; s.activeTabId = action.tabId;
+        s.audit = appendAudit(s.audit, { kind: "tab-select", detail: action.tabId,
+          evidence: `from=${from} to=${action.tabId}` }, auditNow);
+      } // already active: no state change, no fabricated audit entry
       break;
     case "NAVIGATE": {
       const t = s.tabs.find(x => x.id === action.tabId) ?? tab();
@@ -206,32 +171,61 @@ export function shellReduce(state, action) {
       t.history.push(r.url); t.historyIndex++; t.url = r.url;
       t.title = r.search ? `Search: ${action.input}` : new URL(r.url).hostname;
       t.pageText = "";
-      s.audit = appendAudit(s.audit, { kind: "navigate", detail: r.url }, action.now);
+      // D15: a search leaves the device even with cloud OFF — say so at
+      // send time, every time; audit stores host/path, not the query.
+      // D16: credential/sensitive-param stripping is disclosed, not silent.
+      const notices = [];
+      if (r.search) notices.push("search sent to DuckDuckGo — query leaves this device (cloud toggle does not change this)");
+      if (r.warnings?.includes("credentials-in-url"))
+        notices.push("credentials in URL stripped — not stored or sent");
+      if (r.warnings?.includes("sensitive-params-stripped"))
+        notices.push("sensitive URL parameters stripped — not stored (signed links may not work)");
+      s.lastNotice = notices.join("; ");
+      s.audit = appendAudit(s.audit, { kind: "navigate", detail: auditUrl(r.url), evidence: `tab=${t.id} search=${r.search}` }, auditNow);
       break;
     }
     case "BACK": case "FORWARD": {
       const t = s.tabs.find(x => x.id === action.tabId) ?? tab();
       const next = t.historyIndex + (action.type === "BACK" ? -1 : 1);
-      if (next >= 0 && next < t.history.length) { t.historyIndex = next; t.url = t.history[next]; t.pageText = ""; }
+      if (next >= 0 && next < t.history.length) { t.historyIndex = next; t.url = t.history[next]; t.pageText = ""; t.title=t.url==="about:blank"?"New tab":new URL(t.url).hostname; s.audit=appendAudit(s.audit,{kind:action.type.toLowerCase(),detail:auditUrl(t.url),evidence:`tab=${t.id} historyIndex=${t.historyIndex}`},auditNow); } else s.lastError=action.type==="BACK"?"no earlier page":"no later page";
       break;
     }
     case "SET_PAGE_TEXT": {
       const t = s.tabs.find(x => x.id === action.tabId) ?? tab();
-      t.pageText = sanitizePageText(action.text).text; break;
+      const clean = sanitizePageText(action.text);
+      t.pageText = clean.text;
+      if (clean.stripped.length || clean.truncated) {
+        const where = clean.stripped.slice(0, 5).map(x => `line ${x.line}: ${x.reason}`).join(", ");
+        s.lastNotice = `page text saved: ${clean.stripped.length} line(s) stripped (${where}${clean.stripped.length > 5 ? ", …" : ""})${clean.truncated ? "; input truncated at size limit" : ""}`;
+      }
+      s.audit=appendAudit(s.audit,{kind:"page-text",detail:`${t.id}: ${t.pageText.length} chars`,evidence:`chars=${t.pageText.length} stripped=${clean.stripped.length} truncated=${clean.truncated}`},auditNow); break;
     }
     case "SEND_CHAT": {
       const text = String(action.text ?? "").trim();
       if (!text) { s.lastError = "empty message"; break; }
-      s.messages.push({ id: `msg-${++s.counters.msg}`, role: "user", text, at: action.now, tabId: s.activeTabId });
-      s.messages.push({ id: `msg-${++s.counters.msg}`, role: "local", at: action.now, tabId: s.activeTabId,
-        text: localReply({ message: text, tab: tab() }) });
+      const userMsgId = `msg-${++s.counters.msg}`;
+      s.messages.push({ id: userMsgId, role: "user", text, at: action.now, tabId: s.activeTabId });
+      const replyId = `msg-${++s.counters.msg}`;
+      s.messages.push({ id: replyId, role: "local", at: action.now, tabId: s.activeTabId,
+        text: localReply({ message: text, tab: tab(), tabs: s.tabs, cloudEnabled: s.cloudEnabled }) });
+      // D14: chat audited by ids/counts only — message text never in audit.
+      s.audit = appendAudit(s.audit, { kind: "chat", detail: userMsgId,
+        evidence: `tab=${s.activeTabId} chars=${text.length} reply=${replyId}` }, auditNow);
       break;
     }
     case "REQUEST_APPROVAL": {
+      // D11: fail closed at core for every caller — no fabricated default
+      // action, no identical still-pending duplicate.
+      const act = typeof action.action === "string" ? action.action.trim() : "";
+      const det = typeof action.detail === "string" ? action.detail.trim() : "";
+      if (!act) { s.lastError = "approval action required"; break; }
+      if (s.approvals.some(a => a.status === "pending" && a.action === act && a.detail === det)) {
+        s.lastError = "identical approval already pending"; break;
+      }
       const id = `approval-${++s.counters.approval}`;
-      s.approvals.push({ id, action: String(action.action), detail: String(action.detail ?? ""),
+      s.approvals.push({ id, action: act, detail: det,
         status: "pending", requestedAt: action.now });
-      s.audit = appendAudit(s.audit, { kind: "approval-request", detail: `${id}: ${action.action}` }, action.now);
+      s.audit = appendAudit(s.audit, { kind: "approval-request", detail: `${id}: ${act}`, evidence: `approval=${id} status=pending` }, auditNow);
       break;
     }
     case "DECIDE_APPROVAL": {
@@ -239,18 +233,87 @@ export function shellReduce(state, action) {
       if (!a) { s.lastError = "approval not found"; break; }
       if (a.status !== "pending") { s.lastError = "approval already decided"; break; }
       if (!["approved", "denied"].includes(action.decision)) { s.lastError = "invalid decision"; break; }
+      // D18: approved may carry a Broker summary; token itself is
+      // capability data, app-memory only, never persisted here.
+      // Malformed/over-long summary fails closed, not decided.
+      let broker = null;
+      if (action.decision === "approved" && action.broker !== undefined) {
+        const b = action.broker;
+        if (!b || b.brokerTaskId !== a.id || b.envelopeOk !== true
+            || !Number.isFinite(b.brokerExpiresAt) || !Number.isFinite(action.now)
+            || b.brokerExpiresAt <= action.now
+            || b.brokerExpiresAt - action.now > 600_000) {
+          s.lastError = "invalid broker summary, approval not decided"; break;
+        }
+        broker = b;
+      }
       a.status = action.decision; a.decidedAt = action.now;
-      s.audit = appendAudit(s.audit, { kind: "approval", detail: `${a.id}: ${action.decision}` }, action.now);
+      if (broker) { a.brokerTaskId = broker.brokerTaskId;
+        a.brokerExpiresAt = broker.brokerExpiresAt; a.envelopeOk = true; }
+      s.lastNotice = broker
+        ? `approval ${a.id} approved: Broker token issued (in-memory only, network none), envelope validated; executes nothing until Actor runs`
+        : `approval ${a.id} ${action.decision}: recorded only, executes nothing`;
+      s.audit = appendAudit(s.audit, { kind: `approval-${action.decision}`, detail: `${a.id}: ${action.decision}`, evidence: `approval=${a.id} decision=${action.decision} tokenIssued=${Boolean(broker)} executed=false` }, auditNow);
       break;
     }
-    case "APPEND_BUILD_LOG":
-      s.buildLog.push({ ...action.entry, at: action.now });
-      s.audit = appendAudit(s.audit, { kind: "build-log", detail: String(action.entry.buildId) }, action.now);
+    case "RECORD_ACTOR_RESULT": {
+      // hour-23: one bounded Actor run per approved+Broker approval.
+      // Core re-validates the output contract (all six sections, WARN
+      // only — UI runs always skip network/FS/model, so PASS here
+      // would be fake) and refuses duplicates/forgeries fail-closed.
+      const a = s.approvals.find(x => x.id === action.id);
+      if (!a) { s.lastError = "approval not found"; break; }
+      if (a.actorResult !== undefined) { s.lastError = "actor result already recorded (one run only)"; break; }
+      if (a.status !== "approved" || a.brokerTaskId !== a.id || a.envelopeOk !== true) {
+        s.lastError = "actor result requires approved approval with broker token"; break; }
+      const r = typeof action.result === "string" ? action.result : "";
+      const sections = ["## Summary", "## Sources", "## Diff", "## Test log", "## SKIPPED", "## PROVENANCE"];
+      if (!r || r.length > 8000 || !sections.every(h => r.includes(h))
+          || !/status: WARN\s*$/.test(r.trim())) {
+        s.lastError = "invalid actor result (six sections + status WARN required)"; break; }
+      a.actorResult = r; a.actorExecutedAt = action.now;
+      s.lastNotice = `actor task ${a.id} executed once (local measured analysis, network none); result WARN recorded`;
+      s.audit = appendAudit(s.audit, { kind: "actor-result", detail: a.id,
+        evidence: `approval=${a.id} executed=true actions=1 status=WARN chars=${r.length}` }, auditNow);
       break;
-    case "SET_CLOUD":
-      s.cloudEnabled = Boolean(action.enabled);
-      s.audit = appendAudit(s.audit, { kind: "cloud", detail: s.cloudEnabled ? "opt-in ON by user click" : "OFF" }, action.now);
+    }
+    case "APPEND_BUILD_LOG": {
+      // D13: fail closed for every caller. A session note is not a build
+      // verdict: status forced INFO (never forged PASS/WARN), id generated
+      // collision-free, extra fields stripped so nothing else persists.
+      const changed = typeof action.entry?.changed === "string"
+        ? action.entry.changed.trim() : "";
+      if (!changed) { s.lastError = "build log entry required"; break; }
+      if (changed.length > 500) { s.lastError = "build log entry too long (max 500 chars)"; break; }
+      const n = s.buildLog.reduce((m, b) => {
+        const k = /^session-(\d+)$/.exec(b?.buildId ?? "");
+        return k ? Math.max(m, Number(k[1])) : m;
+      }, 0) + 1;
+      const buildId = `session-${n}`;
+      s.buildLog.push({ buildId, status: "INFO", changed, at: action.now });
+      s.lastNotice = `session entry ${buildId} saved locally; BUILD-LOG.md file not written`;
+      s.audit = appendAudit(s.audit, { kind: "build-log", detail: buildId,
+        evidence: `buildId=${buildId} chars=${changed.length} fileWritten=false` }, auditNow);
       break;
+    }
+    case "DISMISS_ONBOARDING": {
+      // D7: persisted dismissal, audited once; repeat is a no-op and
+      // fabricates no audit entry (same law as SET_CLOUD no-change).
+      if (!s.onboardingDismissed) {
+        s.onboardingDismissed = true;
+        s.audit = appendAudit(s.audit, { kind: "onboarding-dismiss",
+          detail: "dismissed", evidence: "onboardingDismissed=true" }, auditNow);
+      }
+      break;
+    }
+    case "SET_CLOUD": {
+      const enabled = Boolean(action.enabled);
+      if (enabled !== s.cloudEnabled) { // no-change set fabricates no entry
+        s.cloudEnabled = enabled;
+        s.audit = appendAudit(s.audit, { kind: "cloud", detail: s.cloudEnabled ? "opt-in ON by user click" : "OFF", evidence: `cloudEnabled=${s.cloudEnabled}` }, auditNow);
+      }
+      break;
+    }
     default: s.lastError = `unknown action ${action.type}`;
   }
   return s;
@@ -263,9 +326,117 @@ export function serializeState(state) {
 export function deserializeState(json) {
   try {
     const env = JSON.parse(json);
-    if (env.version !== 1 || sha256Hex(env.body) !== env.hash) {
+    if (!env || typeof env !== "object" || typeof env.body !== "string"
+        || env.version !== 1 || sha256Hex(env.body) !== env.hash) {
       return { ok: false, error: "state hash mismatch, refusing to load" };
     }
-    return { ok: true, state: JSON.parse(env.body) };
+    const st = JSON.parse(env.body);
+    // D17: hash proves integrity against accidental corruption, not shape.
+    // A valid-hash but shape-invalid state is refused whole (fresh state
+    // boots with the refusal shown) instead of crashing render/reduce.
+    // Every field render/reduce touches is type/enum/range checked, ids
+    // are charset-bound (tab/approval ids and message role render
+    // unescaped), counters must not collide with existing ids, and the
+    // audit chain must verify. Unknown extra fields are dropped by
+    // rebuilding a clean state, never carried into storage/render.
+    const bad = { ok: false, error: "state shape invalid, refusing to load" };
+    const isObj = v => v && typeof v === "object" && !Array.isArray(v);
+    const isStr = (v, max) => typeof v === "string" && v.length <= max;
+    const isTime = v => Number.isFinite(v) && v >= 0;
+    const idNum = (v, prefix) => {
+      const m = new RegExp(`^${prefix}-(\\d{1,9})$`).exec(v ?? "");
+      return m ? Number(m[1]) : null;
+    };
+    if (!isObj(st) || st.version !== 1 || typeof st.cloudEnabled !== "boolean"
+        || (st.onboardingDismissed !== undefined && typeof st.onboardingDismissed !== "boolean")
+        || !isStr(st.lastError, 10000) || !isStr(st.lastNotice, 10000)
+        || !isObj(st.counters)
+        || !["tab", "msg", "approval"].every(k =>
+             Number.isInteger(st.counters[k]) && st.counters[k] >= 0 && st.counters[k] <= 1e9)
+        || !Array.isArray(st.tabs) || st.tabs.length < 1 || st.tabs.length > 200
+        || !Array.isArray(st.messages) || st.messages.length > 20000
+        || !Array.isArray(st.approvals) || st.approvals.length > 20000
+        || !Array.isArray(st.buildLog) || st.buildLog.length > 20000
+        || !Array.isArray(st.audit) || st.audit.length > 20000)
+      return bad;
+    const tabIds = new Set(); let maxTab = 0;
+    for (const t of st.tabs) {
+      const n = isObj(t) ? idNum(t.id, "tab") : null;
+      if (n === null || tabIds.has(t.id) || !isStr(t.title, 1000)
+          || !isStr(t.url, 16384) || !isStr(t.pageText, 200000)
+          || !isTime(t.createdAt)
+          || !Array.isArray(t.history) || t.history.length < 1 || t.history.length > 1000
+          || !t.history.every(h => isStr(h, 16384))
+          || !Number.isInteger(t.historyIndex)
+          || t.historyIndex < 0 || t.historyIndex >= t.history.length
+          || t.history[t.historyIndex] !== t.url)
+        return bad;
+      tabIds.add(t.id); maxTab = Math.max(maxTab, n);
+    }
+    if (!tabIds.has(st.activeTabId) || st.counters.tab < maxTab) return bad;
+    const msgIds = new Set(); let maxMsg = 0;
+    for (const m of st.messages) {
+      const n = isObj(m) ? idNum(m.id, "msg") : null;
+      if (n === null || msgIds.has(m.id) || !["user", "local"].includes(m.role)
+          || !isStr(m.text, 100000) || !isTime(m.at) || idNum(m.tabId, "tab") === null)
+        return bad;
+      msgIds.add(m.id); maxMsg = Math.max(maxMsg, n);
+    }
+    if (st.counters.msg < maxMsg) return bad;
+    const apIds = new Set(); let maxAp = 0;
+    for (const a of st.approvals) {
+      const n = isObj(a) ? idNum(a.id, "approval") : null;
+      if (n === null || apIds.has(a.id) || !isStr(a.action, 100000)
+          || !isStr(a.detail, 100000) || !isTime(a.requestedAt)
+          || !["pending", "approved", "denied"].includes(a.status)
+          || (a.decidedAt !== undefined && !isTime(a.decidedAt))
+          || ((a.brokerTaskId !== undefined || a.brokerExpiresAt !== undefined
+               || a.envelopeOk !== undefined)
+              && !(a.status === "approved" && a.brokerTaskId === a.id
+                   && a.envelopeOk === true && isTime(a.brokerExpiresAt)))
+          || ((a.actorResult !== undefined || a.actorExecutedAt !== undefined)
+              && !(a.status === "approved" && a.brokerTaskId === a.id
+                   && a.envelopeOk === true && isStr(a.actorResult, 8000)
+                   && a.actorResult.length > 0 && isTime(a.actorExecutedAt))))
+        return bad;
+      apIds.add(a.id); maxAp = Math.max(maxAp, n);
+    }
+    if (st.counters.approval < maxAp) return bad;
+    for (const b of st.buildLog) {
+      if (!isObj(b) || !/^[A-Za-z0-9_-]{1,64}$/.test(b.buildId ?? "")
+          || !["INFO", "WARN", "PASS", "FAIL"].includes(b.status)
+          || !isStr(b.changed, 100000)
+          || (b.at !== undefined && !isTime(b.at)))
+        return bad;
+    }
+    if (!verifyAudit(st.audit).ok) return bad;
+    // Clean rebuild: only known fields survive (extra fields dropped).
+    // D16: legacy persisted URLs may carry credentials/tokens from
+    // before stripping existed — sanitize on load, fail closed to
+    // about:blank for anything not http/https, never re-persist secrets.
+    const cleanUrl = u => redactUrlSecrets(u) ?? "about:blank";
+    const tabs = st.tabs.map(t => {
+      const url = cleanUrl(t.url);
+      return { id: t.id,
+        title: t.title.includes("://")
+          ? (url === "about:blank" ? "New tab" : new URL(url).hostname) : t.title,
+        url, history: t.history.map(cleanUrl), historyIndex: t.historyIndex,
+        pageText: t.pageText, createdAt: t.createdAt };
+    });
+    return { ok: true, state: { version: 1, tabs, activeTabId: st.activeTabId,
+      messages: st.messages.map(m => ({ id: m.id, role: m.role, text: m.text, at: m.at, tabId: m.tabId })),
+      approvals: st.approvals.map(a => ({ id: a.id, action: a.action, detail: a.detail,
+        status: a.status, requestedAt: a.requestedAt,
+        ...(a.decidedAt !== undefined ? { decidedAt: a.decidedAt } : {}),
+        ...(a.brokerTaskId !== undefined ? { brokerTaskId: a.brokerTaskId,
+          brokerExpiresAt: a.brokerExpiresAt, envelopeOk: true } : {}),
+        ...(a.actorResult !== undefined ? { actorResult: a.actorResult,
+          actorExecutedAt: a.actorExecutedAt } : {}) })),
+      buildLog: st.buildLog.map(b => ({ buildId: b.buildId, status: b.status,
+        changed: b.changed, at: b.at ?? 0 })),
+      audit: st.audit, cloudEnabled: st.cloudEnabled,
+      onboardingDismissed: st.onboardingDismissed === true,
+      lastError: st.lastError, lastNotice: st.lastNotice,
+      counters: { tab: st.counters.tab, msg: st.counters.msg, approval: st.counters.approval } } };
   } catch { return { ok: false, error: "state unreadable, refusing to load" }; }
 }

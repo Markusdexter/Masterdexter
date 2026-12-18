@@ -1,35 +1,74 @@
-# Flow Browser — build-001
+# Flow Browser
 
 Private, local-first smart browser shell. Clean-room, zero dependencies.
-Not a fork; see PROVENANCE.md.
+Not a fork; see PROVENANCE.md. Hourly build log: BUILD-LOG.md.
 
 ## Open it
 From this directory: `node tools/serve.mjs` then open
 http://127.0.0.1:8765/ in a browser. Serving over http lets the shell read
 BUILD-LOG.md and use module scripts; opening index.html as a file may
-block modules depending on the browser.
+block modules depending on the browser. The server is localhost-only,
+GET/HEAD only, and refuses paths outside this directory.
 
-## What works in build-001 (real state, no fake controls)
+## What works (real state, no fake controls)
 Tabs (new/select/close, back/forward history), address bar (https/http
-only, other schemes refused, plain words become a DuckDuckGo search),
+only, other schemes refused, credentials, tracker and sensitive
+(token/password/secret/api-key/session) parameters stripped with a
+notice — signed links needing their token will not work, disclosed not silent,
+plain words become a DuckDuckGo search — that search leaves the device),
 sandboxed real page frame or honest "No tab loaded" empty state,
 insights from real signals only (host, protocol, measured page-text
 words; trust UNVERIFIED), sidebar local measured analysis (no AI model
-connected, cloud OFF unless explicit opt-in click), page-text paste with
+connected; term counts, not understanding), page-text paste with
 prompt-injection stripping, approval queue starting empty with real
-approve/deny transitions, vault search over real local records or
+approve/deny transitions, vault search over real local shell records or
 "No records yet", build log + hash-chained audit, command palette
-(Ctrl+K), versioned SHA-256-checked local persistence that refuses
+(Ctrl+K, Enter runs first match; Enter also submits vault/approval/
+log inputs), framed pages get no referrer (`referrerpolicy=no-referrer`)
+with an honest loading/load-event status line (a load event is not
+proof of content — frame-refusing sites can stay blank), versioned SHA-256-checked local persistence that refuses
 corrupt state.
 
+Pure cores with oracle tests, not all UI-wired yet: capability Broker
+(deny wins, expiry every call), approval Actor lease (max 10 min / 20
+actions, sensitive kinds need approval), Task Envelope (mandatory
+summary+sources+diff+testLog+SKIPPED+PROVENANCE, PASS forbidden with
+skips), strict audit chain, read-only vault reader, sanitizer, measured
+local-AI limits, URL policy.
+
 ## Honest limits
-No Tauri binary proof: rustc/cargo absent on the build machine,
-`src-tauri/` scaffold is UNVERIFIED and uncompiled. No local model
-(llama.cpp/Ollama) wired yet; sidebar says so instead of faking answers.
-Cross-origin page text cannot be read by the shell; paste it to measure.
-Some sites refuse framing and stay blank. Windows WebView2 proof needs
-Manager's PC retest.
+- Approving validates a Task Envelope and issues a real Broker token
+  (10 min, network none, write only in the task work scope), held in
+  memory only and never persisted (reload loses it); approving alone
+  executes nothing. A separate Run click (hour-23) executes exactly one
+  bounded Actor action — local measured analysis of the active tab's
+  saved page text through lease+Broker gates — and records a WARN
+  result (summary+sources+diff+testLog+SKIPPED+PROVENANCE); no file is
+  written (web shell has no filesystem) and the diff says so. Token is
+  consumed by the run; reload cannot re-run.
+- The cloud toggle connects no service: it flips a flag, pill and audit
+  entry only. Cloud is OFF by default; a web search leaves the device
+  to DuckDuckGo regardless of the toggle — the pill, address placeholder
+  and a send-time notice all say so, and the audit/approval/chat records
+  store origin+path only, never the search query. The search URL itself
+  persists in local tab history like ordinary browser history; there is
+  no private/no-history mode yet.
+- No Tauri binary proof: rustc/cargo absent on the build machine,
+  `src-tauri/` scaffold is UNVERIFIED and uncompiled.
+- No local model (llama.cpp/Ollama) wired; sidebar says so instead of
+  faking answers. Cross-origin page text cannot be read by the shell;
+  paste it to measure. Some sites refuse framing and stay blank.
+- All D1-D19 audit defects are fixed and pinned as FIXED assertions in
+  tests/allfunctions.test.mjs (D7 onboarding label/dismiss-persistence
+  fixed hour-21; D4 address drafts per-tab, memory-only, hour-20).
+  That is not a finished browser: Actor execution is one bounded local
+  analysis action only (no sensitive/web actions, no filesystem), and
+  Tauri/Rust and a local model remain unwired/absent above, and Windows WebView2 proof
+  needs Manager's PC retest.
 
 ## Tests
-`node --test "tests/*.test.mjs"` — Broker token, envelope, audit chain, sanitizer,
-address, shell state, persistence, analysis. Exact counts in BUILD-LOG.md.
+`node --test "tests/*.test.mjs"` — Broker, Actor, envelope, audit,
+vault, sanitizer, local-AI limits, URL policy, history, shell state,
+all-functions audit, closeout verifier (incl. real-HTTP serve smoke).
+Exact counts in BUILD-LOG.md; former defect pins now assert the fixed
+behaviour so regressions fail loudly.
