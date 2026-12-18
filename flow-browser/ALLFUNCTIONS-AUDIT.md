@@ -164,3 +164,10 @@ Approve (D18 token) + separate Run click executes one Actor lease action
 (write-scope Broker-checked, measured page-text analysis, network none),
 records WARN six-section result once, consumes token. No file written
 (no FS in web shell) — diff states it. Pinned by hour-23 test.
+
+## hour-24 live caps (2026-12-18 22:00 CET)
+Reducer enforces the deserialize caps live (SHELL_CAPS single source):
+tabs/messages/approvals/buildLog/audit/history + message/approval/url
+lengths. Refusal = honest lastError, no mutation, no audit entry, no
+silent eviction; audit cap blocks audited changes (chain append-only),
+no-ops unaffected. Pinned by hour-24 test in tests/core.test.mjs.

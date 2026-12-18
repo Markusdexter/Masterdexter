@@ -728,3 +728,43 @@ status: WARN
 - Next hour-24: push read-back if landed, else retry once; then next
   slice (sensitive-action plan UI or vault/history caps) by queue.
 status: WARN
+- Push result hour-23: branch flow-browser/hour-23-batch created from
+  main 89c13e08, 36 files pushed, commit 36ea8da2 read back (branch
+  head + app.mjs runActor verified, main unchanged). This postscript
+  itself ships in the next batch.
+
+## hour-24 live growth caps — claimed 2026-12-18 22:00 CET
+Files: src/core.mjs, tests/core.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: shell-produced state must always reload; no silent eviction of
+audit/approval evidence; refusal honest (lastError, zero mutation, no
+fabricated audit entry); no-ops unaffected; branch-only batch push after,
+no main without per-action; WARN stays (Tauri/Rust/local-AI absent
+measured, Windows PC retest deciding).
+status: WARN
+- Baseline measured: 159 pass/0 fail. rustc/cargo/ollama/llama-cli absent.
+- Defect found by audit static-read: deserialize caps (200 tabs, 20k
+  messages/approvals/buildLog/audit, 1k history) were not enforced live,
+  so normal use could produce state that refuses to reload; oversize
+  approval action also threw from appendAudit detail limit.
+- RED first: hour-24 test failed (tab cap not refused).
+- Fix: SHELL_CAPS single source shared by reducer + deserialize; every
+  audited mutation checks its cap + audit cap before mutating; chat +2
+  accounted; history cap on post-truncation length; message/approval/url
+  length caps; search title truncated to title cap.
+- GREEN: hour-24 1/1 (all caps, no eviction, capped state reloads,
+  forward-branch truncation still navigates, audit-cap no-op ok);
+  full suite 160 pass/0 fail, run twice identical. Adversarial probe:
+  3000-word search refused (address too long, reload ok), 2000-char
+  approval action+detail accepted and reloads.
+- Residual: at audit cap the shell refuses audited changes until an
+  export/archive path exists (queued; honest refusal beats eviction);
+  localStorage quota can still bite below caps on huge page texts.
+  Tauri/Rust + local AI absent (measured), Windows WebView2 = Manager
+  PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, main 89c13e08 to re-verify, stage sync +
+  secret grep first, no main without per-action approval); result in
+  goal run-log / next hour.
+- Next hour-25: push read-back; then audit export/archive path or
+  sensitive-action plan UI by queue.
+status: WARN

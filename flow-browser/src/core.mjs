@@ -120,6 +120,14 @@ function auditUrl(url) {
 function freshTab(id, now) {
   return { id, title: "New tab", url: "about:blank", history: ["about:blank"], historyIndex: 0, pageText: "", createdAt: now };
 }
+// hour-24: live caps = deserialize caps, single source. The reducer
+// refuses (honest lastError, no mutation, no audit entry) rather than
+// silently evicting — audit/approval evidence is never dropped, and a
+// state the shell itself produced must always reload.
+export const SHELL_CAPS = Object.freeze({ tabs: 200, messages: 20000,
+  approvals: 20000, buildLog: 20000, audit: 20000, history: 1000,
+  messageChars: 100000, approvalChars: 2000, urlChars: 16384, titleChars: 1000 });
+
 export function createShellState(now) {
   return { version: 1, tabs: [freshTab("tab-1", now)], activeTabId: "tab-1",
     messages: [], approvals: [], buildLog: [], audit: createAudit(),
@@ -131,9 +139,21 @@ export function shellReduce(state, action) {
   const auditNow = s.audit.length && Number.isFinite(action.now)
     ? Math.max(action.now, s.audit[s.audit.length - 1].at) : action.now;
   const tab = () => s.tabs.find(t => t.id === s.activeTabId);
+  // Returns true (and sets lastError) when an audited mutation would
+  // exceed a cap. Audit cap blocks every audited change: the hash
+  // chain is append-only, eviction would destroy evidence.
+  const capped = (name, wouldBe, cap) => {
+    if (s.audit.length >= SHELL_CAPS.audit) {
+      s.lastError = `audit limit reached (${SHELL_CAPS.audit} entries); export/archive before more changes`;
+      return true;
+    }
+    if (wouldBe > cap) { s.lastError = `${name} limit reached (max ${cap})`; return true; }
+    return false;
+  };
   s.lastError = ""; s.lastNotice = "";
   switch (action.type) {
     case "NEW_TAB": {
+      if (capped("tab", s.tabs.length + 1, SHELL_CAPS.tabs)) break;
       const id = `tab-${++s.counters.tab}`;
       s.tabs.push(freshTab(id, action.now)); s.activeTabId = id;
       // D14: audit every successful state change exactly once; ids/counts
@@ -144,6 +164,7 @@ export function shellReduce(state, action) {
     }
     case "CLOSE_TAB": {
       if (!s.tabs.some(t => t.id === action.tabId)) { s.lastError = "tab not found"; break; }
+      if (capped("tab", 0, SHELL_CAPS.tabs)) break;
       s.tabs = s.tabs.filter(t => t.id !== action.tabId);
       let replacement = "";
       if (!s.tabs.length) {
@@ -158,6 +179,7 @@ export function shellReduce(state, action) {
     case "SELECT_TAB":
       if (!s.tabs.some(t => t.id === action.tabId)) s.lastError = "tab not found";
       else if (s.activeTabId !== action.tabId) {
+        if (capped("tab", 0, SHELL_CAPS.tabs)) break;
         const from = s.activeTabId; s.activeTabId = action.tabId;
         s.audit = appendAudit(s.audit, { kind: "tab-select", detail: action.tabId,
           evidence: `from=${from} to=${action.tabId}` }, auditNow);
@@ -167,9 +189,11 @@ export function shellReduce(state, action) {
       const t = s.tabs.find(x => x.id === action.tabId) ?? tab();
       const r = normalizeAddress(action.input);
       if (!r.ok) { s.lastError = r.error; break; }
+      if (r.url.length > SHELL_CAPS.urlChars) { s.lastError = `address too long (max ${SHELL_CAPS.urlChars} chars)`; break; }
+      if (capped("history", t.historyIndex + 2, SHELL_CAPS.history)) break;
       t.history = t.history.slice(0, t.historyIndex + 1);
       t.history.push(r.url); t.historyIndex++; t.url = r.url;
-      t.title = r.search ? `Search: ${action.input}` : new URL(r.url).hostname;
+      t.title = (r.search ? `Search: ${action.input}` : new URL(r.url).hostname).slice(0, SHELL_CAPS.titleChars);
       t.pageText = "";
       // D15: a search leaves the device even with cloud OFF — say so at
       // send time, every time; audit stores host/path, not the query.
@@ -187,10 +211,12 @@ export function shellReduce(state, action) {
     case "BACK": case "FORWARD": {
       const t = s.tabs.find(x => x.id === action.tabId) ?? tab();
       const next = t.historyIndex + (action.type === "BACK" ? -1 : 1);
-      if (next >= 0 && next < t.history.length) { t.historyIndex = next; t.url = t.history[next]; t.pageText = ""; t.title=t.url==="about:blank"?"New tab":new URL(t.url).hostname; s.audit=appendAudit(s.audit,{kind:action.type.toLowerCase(),detail:auditUrl(t.url),evidence:`tab=${t.id} historyIndex=${t.historyIndex}`},auditNow); } else s.lastError=action.type==="BACK"?"no earlier page":"no later page";
+      if (next >= 0 && next < t.history.length && capped("history", 0, SHELL_CAPS.history)) { /* refused, error set */ }
+      else if (next >= 0 && next < t.history.length) { t.historyIndex = next; t.url = t.history[next]; t.pageText = ""; t.title=t.url==="about:blank"?"New tab":new URL(t.url).hostname; s.audit=appendAudit(s.audit,{kind:action.type.toLowerCase(),detail:auditUrl(t.url),evidence:`tab=${t.id} historyIndex=${t.historyIndex}`},auditNow); } else s.lastError=action.type==="BACK"?"no earlier page":"no later page";
       break;
     }
     case "SET_PAGE_TEXT": {
+      if (capped("page text", 0, SHELL_CAPS.history)) break;
       const t = s.tabs.find(x => x.id === action.tabId) ?? tab();
       const clean = sanitizePageText(action.text);
       t.pageText = clean.text;
@@ -203,6 +229,8 @@ export function shellReduce(state, action) {
     case "SEND_CHAT": {
       const text = String(action.text ?? "").trim();
       if (!text) { s.lastError = "empty message"; break; }
+      if (text.length > SHELL_CAPS.messageChars) { s.lastError = `message too long (max ${SHELL_CAPS.messageChars} chars)`; break; }
+      if (capped("message", s.messages.length + 2, SHELL_CAPS.messages)) break;
       const userMsgId = `msg-${++s.counters.msg}`;
       s.messages.push({ id: userMsgId, role: "user", text, at: action.now, tabId: s.activeTabId });
       const replyId = `msg-${++s.counters.msg}`;
@@ -219,6 +247,9 @@ export function shellReduce(state, action) {
       const act = typeof action.action === "string" ? action.action.trim() : "";
       const det = typeof action.detail === "string" ? action.detail.trim() : "";
       if (!act) { s.lastError = "approval action required"; break; }
+      if (act.length > SHELL_CAPS.approvalChars || det.length > SHELL_CAPS.approvalChars) {
+        s.lastError = `approval action/detail too long (max ${SHELL_CAPS.approvalChars} chars)`; break; }
+      if (capped("approval", s.approvals.length + 1, SHELL_CAPS.approvals)) break;
       if (s.approvals.some(a => a.status === "pending" && a.action === act && a.detail === det)) {
         s.lastError = "identical approval already pending"; break;
       }
@@ -232,6 +263,7 @@ export function shellReduce(state, action) {
       const a = s.approvals.find(x => x.id === action.id);
       if (!a) { s.lastError = "approval not found"; break; }
       if (a.status !== "pending") { s.lastError = "approval already decided"; break; }
+      if (capped("approval", 0, SHELL_CAPS.approvals)) break;
       if (!["approved", "denied"].includes(action.decision)) { s.lastError = "invalid decision"; break; }
       // D18: approved may carry a Broker summary; token itself is
       // capability data, app-memory only, never persisted here.
@@ -264,6 +296,7 @@ export function shellReduce(state, action) {
       const a = s.approvals.find(x => x.id === action.id);
       if (!a) { s.lastError = "approval not found"; break; }
       if (a.actorResult !== undefined) { s.lastError = "actor result already recorded (one run only)"; break; }
+      if (capped("approval", 0, SHELL_CAPS.approvals)) break;
       if (a.status !== "approved" || a.brokerTaskId !== a.id || a.envelopeOk !== true) {
         s.lastError = "actor result requires approved approval with broker token"; break; }
       const r = typeof action.result === "string" ? action.result : "";
@@ -285,6 +318,7 @@ export function shellReduce(state, action) {
         ? action.entry.changed.trim() : "";
       if (!changed) { s.lastError = "build log entry required"; break; }
       if (changed.length > 500) { s.lastError = "build log entry too long (max 500 chars)"; break; }
+      if (capped("build log", s.buildLog.length + 1, SHELL_CAPS.buildLog)) break;
       const n = s.buildLog.reduce((m, b) => {
         const k = /^session-(\d+)$/.exec(b?.buildId ?? "");
         return k ? Math.max(m, Number(k[1])) : m;
@@ -299,6 +333,7 @@ export function shellReduce(state, action) {
     case "DISMISS_ONBOARDING": {
       // D7: persisted dismissal, audited once; repeat is a no-op and
       // fabricates no audit entry (same law as SET_CLOUD no-change).
+      if (!s.onboardingDismissed && capped("onboarding", 0, SHELL_CAPS.tabs)) break;
       if (!s.onboardingDismissed) {
         s.onboardingDismissed = true;
         s.audit = appendAudit(s.audit, { kind: "onboarding-dismiss",
@@ -308,6 +343,7 @@ export function shellReduce(state, action) {
     }
     case "SET_CLOUD": {
       const enabled = Boolean(action.enabled);
+      if (enabled !== s.cloudEnabled && capped("cloud", 0, SHELL_CAPS.tabs)) break;
       if (enabled !== s.cloudEnabled) { // no-change set fabricates no entry
         s.cloudEnabled = enabled;
         s.audit = appendAudit(s.audit, { kind: "cloud", detail: s.cloudEnabled ? "opt-in ON by user click" : "OFF", evidence: `cloudEnabled=${s.cloudEnabled}` }, auditNow);
@@ -353,11 +389,11 @@ export function deserializeState(json) {
         || !isObj(st.counters)
         || !["tab", "msg", "approval"].every(k =>
              Number.isInteger(st.counters[k]) && st.counters[k] >= 0 && st.counters[k] <= 1e9)
-        || !Array.isArray(st.tabs) || st.tabs.length < 1 || st.tabs.length > 200
-        || !Array.isArray(st.messages) || st.messages.length > 20000
-        || !Array.isArray(st.approvals) || st.approvals.length > 20000
-        || !Array.isArray(st.buildLog) || st.buildLog.length > 20000
-        || !Array.isArray(st.audit) || st.audit.length > 20000)
+        || !Array.isArray(st.tabs) || st.tabs.length < 1 || st.tabs.length > SHELL_CAPS.tabs
+        || !Array.isArray(st.messages) || st.messages.length > SHELL_CAPS.messages
+        || !Array.isArray(st.approvals) || st.approvals.length > SHELL_CAPS.approvals
+        || !Array.isArray(st.buildLog) || st.buildLog.length > SHELL_CAPS.buildLog
+        || !Array.isArray(st.audit) || st.audit.length > SHELL_CAPS.audit)
       return bad;
     const tabIds = new Set(); let maxTab = 0;
     for (const t of st.tabs) {
@@ -365,7 +401,7 @@ export function deserializeState(json) {
       if (n === null || tabIds.has(t.id) || !isStr(t.title, 1000)
           || !isStr(t.url, 16384) || !isStr(t.pageText, 200000)
           || !isTime(t.createdAt)
-          || !Array.isArray(t.history) || t.history.length < 1 || t.history.length > 1000
+          || !Array.isArray(t.history) || t.history.length < 1 || t.history.length > SHELL_CAPS.history
           || !t.history.every(h => isStr(h, 16384))
           || !Number.isInteger(t.historyIndex)
           || t.historyIndex < 0 || t.historyIndex >= t.history.length

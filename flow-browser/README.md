@@ -40,7 +40,10 @@ local-AI limits, URL policy.
 - Approving validates a Task Envelope and issues a real Broker token
   (10 min, network none, write only in the task work scope), held in
   memory only and never persisted (reload loses it); approving alone
-  executes nothing. A separate Run click (hour-23) executes exactly one
+  executes nothing. Live growth caps (hour-24) refuse honestly at the
+  reload limits (200 tabs / 20k messages, approvals, build-log, audit /
+  1k history per tab) instead of silently evicting evidence. A separate
+  Run click (hour-23) executes exactly one
   bounded Actor action — local measured analysis of the active tab's
   saved page text through lease+Broker gates — and records a WARN
   result (summary+sources+diff+testLog+SKIPPED+PROVENANCE); no file is

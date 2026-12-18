@@ -152,3 +152,60 @@ test("localReply never claims a model", () => {
   const r = localReply({ message: "hello", tab: { url: "https://example.com/", pageText: "" } });
   assert.match(r, /No AI model connected/);
 });
+
+test("hour-24 live caps: state cannot outgrow its own reload limits, no silent eviction", () => {
+  const fill = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+  // Tabs at deserialize cap 200: NEW_TAB refused, nothing evicted/mutated.
+  let s = createShellState(1);
+  s.tabs = fill(200, i => ({ id: `tab-${i + 1}`, title: "New tab", url: "about:blank",
+    history: ["about:blank"], historyIndex: 0, pageText: "", createdAt: 1 }));
+  s.counters.tab = 200;
+  let r = shellReduce(s, { type: "NEW_TAB", now: 2 });
+  assert.match(r.lastError, /limit/i, "tab cap refused with honest error");
+  assert.equal(r.tabs.length, 200); assert.equal(r.audit.length, 0, "no audit for refused action");
+  assert.equal(deserializeState(serializeState(r)).ok, true, "capped state still reloads");
+  // History at cap 1000 at head: NAVIGATE refused; with forward branch to
+  // truncate it still works (efficacy, cap is on result not raw length).
+  s = createShellState(1);
+  s.tabs[0].history = fill(1000, i => `https://example.com/${i}`);
+  s.tabs[0].historyIndex = 999; s.tabs[0].url = "https://example.com/999";
+  r = shellReduce(s, { type: "NAVIGATE", input: "https://example.com/new", now: 2 });
+  assert.match(r.lastError, /limit/i); assert.equal(r.tabs[0].history.length, 1000);
+  assert.equal(r.tabs[0].url, "https://example.com/999", "refused nav does not move tab");
+  s.tabs[0].historyIndex = 0; s.tabs[0].url = "https://example.com/0";
+  r = shellReduce(s, { type: "NAVIGATE", input: "https://example.com/new", now: 2 });
+  assert.equal(r.lastError, ""); assert.equal(r.tabs[0].history.length, 2);
+  // Messages: chat adds 2, so 19999 already refuses; oversize text refused.
+  s = createShellState(1);
+  s.messages = fill(19999, i => ({ id: `msg-${i + 1}`, role: "user", text: "x", at: 1, tabId: "tab-1" }));
+  s.counters.msg = 19999;
+  r = shellReduce(s, { type: "SEND_CHAT", text: "hi", now: 2 });
+  assert.match(r.lastError, /limit/i); assert.equal(r.messages.length, 19999);
+  r = shellReduce(createShellState(1), { type: "SEND_CHAT", text: "x".repeat(100001), now: 2 });
+  assert.match(r.lastError, /limit|too long/i); assert.equal(r.messages.length, 0);
+  // Approvals/buildLog at cap; oversize approval action refused, not a throw
+  // from audit detail limit (pre-fix: appendAudit threw on detail >2048).
+  s = createShellState(1);
+  s.approvals = fill(20000, i => ({ id: `approval-${i + 1}`, action: "a", detail: "", status: "denied", requestedAt: 1 }));
+  s.counters.approval = 20000;
+  r = shellReduce(s, { type: "REQUEST_APPROVAL", action: "new", detail: "", now: 2 });
+  assert.match(r.lastError, /limit/i); assert.equal(r.approvals.length, 20000);
+  r = shellReduce(createShellState(1), { type: "REQUEST_APPROVAL", action: "x".repeat(5000), detail: "", now: 2 });
+  assert.match(r.lastError, /limit|too long/i); assert.equal(r.approvals.length, 0);
+  s = createShellState(1);
+  s.buildLog = fill(20000, i => ({ buildId: `session-${i + 1}`, status: "INFO", changed: "x", at: 1 }));
+  r = shellReduce(s, { type: "APPEND_BUILD_LOG", entry: { changed: "y" }, now: 2 });
+  assert.match(r.lastError, /limit/i); assert.equal(r.buildLog.length, 20000);
+  // Audit at cap: audited mutation refused whole (chain never evicted),
+  // no-op select of active tab still succeeds without fabricating entry.
+  s = createShellState(1);
+  s.audit = fill(20000, i => ({ seq: i, at: 1, kind: "x", detail: "d", prev: "p", hash: "0".repeat(64) }));
+  r = shellReduce(s, { type: "SET_CLOUD", enabled: true, now: 2 });
+  assert.match(r.lastError, /limit/i); assert.equal(r.cloudEnabled, false);
+  assert.equal(r.audit.length, 20000);
+  r = shellReduce(s, { type: "SELECT_TAB", tabId: "tab-1", now: 2 });
+  assert.equal(r.lastError, "", "no-op unaffected by audit cap");
+  // Below caps everything still works (presence/efficacy).
+  r = shellReduce(createShellState(1), { type: "NEW_TAB", now: 2 });
+  assert.equal(r.tabs.length, 2); assert.equal(r.lastError, "");
+});
