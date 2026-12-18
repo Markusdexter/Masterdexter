@@ -80,8 +80,8 @@ export function brokerCheck(token, req = {}) {
 }
 
 export { createAudit, appendAudit, verifyAudit, auditHead, auditCategory,
-  redactAuditText, AUDIT_CATEGORIES } from "./audit.mjs";
-import { createAudit, appendAudit, verifyAudit } from "./audit.mjs";
+  redactAuditText, AUDIT_CATEGORIES, buildAuditExport, verifyAuditExport } from "./audit.mjs";
+import { createAudit, appendAudit, verifyAudit, auditHead } from "./audit.mjs";
 
 export { sanitizePageText, MAX_PAGE_TEXT } from "./sanitizer.mjs";
 import { sanitizePageText } from "./sanitizer.mjs";
@@ -348,6 +348,23 @@ export function shellReduce(state, action) {
         s.cloudEnabled = enabled;
         s.audit = appendAudit(s.audit, { kind: "cloud", detail: s.cloudEnabled ? "opt-in ON by user click" : "OFF", evidence: `cloudEnabled=${s.cloudEnabled}` }, auditNow);
       }
+      break;
+    }
+    case "ARCHIVE_AUDIT": {
+      // hour-25: replace the chain only against the exact exported
+      // anchor (head+count). Bypasses capped() deliberately: archive is
+      // the remedy at the audit cap. New chain seeds with the anchor,
+      // so the archived evidence stays referenced, never evicted.
+      if (!s.audit.length) { s.lastError = "audit empty, nothing to archive"; break; }
+      const check = verifyAudit(s.audit);
+      if (!check.ok) { s.lastError = `audit chain broken (${check.reason}), archive refused`; break; }
+      if (action.expectedHead !== check.head || action.expectedEntries !== s.audit.length) {
+        s.lastError = "archive anchor does not match current audit; export again first"; break; }
+      const n = s.audit.length, head = check.head;
+      s.audit = appendAudit([], { kind: "audit-archive",
+        detail: `archived ${n} entries to exported file`,
+        evidence: `entries=${n} head=${head}` }, auditNow);
+      s.lastNotice = `audit archived: ${n} entries replaced by anchor entry; keep the exported file as the evidence`;
       break;
     }
     default: s.lastError = `unknown action ${action.type}`;

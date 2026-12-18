@@ -133,3 +133,38 @@ export function appendAudit(audit, event, now) {
   entry.hash = entryHash(entry);
   return [...audit, entry];
 }
+
+// hour-25: export/archive — the remedy the shell cap refusal names.
+// Export is pure (mutates nothing, so its anchor cannot go stale from
+// exporting itself) and self-verifying: format tag, entry count, head
+// anchor and a digest over the entries; verifyAuditExport re-checks
+// chain + anchors + digest, so truncation/tamper of the file is
+// detectable. Archive (core ARCHIVE_AUDIT) only replaces the exact
+// exported head+count and seeds the new chain with that anchor —
+// evidence moves to the export file, never silently evicted. Honest
+// limit: the shell cannot prove the user saved the download; the
+// archive click is the user's assertion, labelled as such in the UI.
+export function buildAuditExport(audit, now) {
+  const check = verifyAudit(audit);
+  if (!check.ok) return { ok: false, reason: `audit chain broken: ${check.reason}` };
+  if (!Number.isFinite(now)) return { ok: false, reason: "export timestamp must be finite" };
+  const body = { format: "flow-browser-audit-export", version: 1,
+    exportedAt: now, entries: audit.length, head: check.head,
+    digest: sha256Hex(JSON.stringify(audit)), audit };
+  return { ok: true, entries: body.entries, head: body.head,
+    digest: body.digest, text: JSON.stringify(body, null, 2) };
+}
+export function verifyAuditExport(text) {
+  let body;
+  try { body = JSON.parse(text); } catch { return { ok: false, reason: "export is not JSON" }; }
+  if (!body || body.format !== "flow-browser-audit-export" || body.version !== 1
+      || !Number.isInteger(body.entries) || typeof body.head !== "string"
+      || typeof body.digest !== "string" || !Array.isArray(body.audit))
+    return { ok: false, reason: "export shape malformed" };
+  if (sha256Hex(JSON.stringify(body.audit)) !== body.digest)
+    return { ok: false, reason: "export digest mismatch (tampered)" };
+  const check = verifyAudit(body.audit,
+    { expectedHead: body.head, expectedEntries: body.entries });
+  if (!check.ok) return { ok: false, reason: check.reason };
+  return { ok: true, entries: body.entries, head: body.head };
+}

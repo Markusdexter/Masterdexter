@@ -1,4 +1,4 @@
-import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS } from "./core.mjs";
+import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS } from "./core.mjs";
 import { createActorLease, requestApproval, decideApproval, executeAction, revokeLease } from "./actor.mjs";
 
 const KEY = "flow-browser-state-v1";
@@ -16,6 +16,9 @@ let paletteOpen = false, paletteQuery = "", vaultQuery = null, buildLogFile = ""
 const reloads = new Map();
 // D18: live Broker tokens, memory only — never persisted or rendered.
 const liveTokens = new Map();
+// hour-25: exported audit anchor, memory only. Archive is offered
+// only while the live chain still matches this exact head+count.
+let exportedAudit = null;
 // D4: typed-but-unsubmitted address drafts, per tab, memory only —
 // never persisted, audited or rendered anywhere except #address.
 // Cleared on successful navigation/Back/Forward/Escape/tab-close;
@@ -232,6 +235,11 @@ function render() {
   $("audit").innerHTML = state.audit.length
     ? state.audit.slice(-12).reverse().map(e => `<div class="audit">#${e.seq} ${esc(e.kind)} — ${esc(e.detail)}</div>`).join("")
     : `<p class="muted">No audit entries yet.</p>`;
+  $("audit-export-note").textContent = exportedAudit
+    ? (exportedAudit.head === auditHead(state.audit) && exportedAudit.entries === state.audit.length
+      ? `Exported ${exportedAudit.entries} entries, head ${exportedAudit.head.slice(0, 12)}… — archive replaces exactly this chain with an anchor entry. Keep the exported file; the shell cannot prove you saved it.`
+      : `Audit changed since export (${exportedAudit.entries} entries exported, ${state.audit.length} now) — export again before archiving.`)
+    : "Export first: archive only replaces exactly what was exported, seeding a new chain with its head anchor. The shell cannot prove you saved the download — archiving is your assertion that you kept it.";
   $("status").textContent =
     `Tabs ${state.tabs.length} · Messages ${state.messages.length} · Approvals ${state.approvals.filter(x => x.status === "pending").length} pending` +
     ` · Audit ${state.audit.length} entries, chain ${auditCheck.ok ? "verified" : "BROKEN"} · Cloud ${state.cloudEnabled ? "ON (opt-in)" : "OFF"}` +
@@ -296,6 +304,37 @@ $("dismiss-onboarding").onclick = () => dispatch({ type: "DISMISS_ONBOARDING" })
 $("step-tab").onclick = () => dispatch({ type: "NEW_TAB" });
 $("step-ask").onclick = () => dispatch({ type: "SEND_CHAT", text: "Summarize this tab" });
 $("step-approve").onclick = () => dispatch({ type: "REQUEST_APPROVAL", action: "onboarding action", detail: "Approve or deny me in the queue" });
+
+// hour-25: export is pure (no dispatch, no audit entry — exporting
+// must not stale its own anchor). Download when available; otherwise
+// the export text lands in the textarea to copy/save manually.
+$("export-audit").onclick = () => {
+  const r = buildAuditExport(state.audit, Date.now());
+  if (!r.ok) { loadNote = `audit export refused: ${r.reason}`; render(); return; }
+  exportedAudit = { head: r.head, entries: r.entries };
+  let downloaded = false;
+  try {
+    const a = document.createElement?.("a");
+    if (a && globalThis.URL?.createObjectURL && globalThis.Blob) {
+      a.href = URL.createObjectURL(new Blob([r.text], { type: "application/json" }));
+      a.download = `flow-browser-audit-${r.entries}-entries.json`;
+      a.click(); downloaded = true;
+    }
+  } catch { downloaded = false; }
+  if (!downloaded) $("audit-export").value = r.text;
+  loadNote = downloaded
+    ? `audit export downloaded: ${r.entries} entries, digest ${r.digest.slice(0, 12)}…`
+    : `audit export ready below (download unavailable): ${r.entries} entries, digest ${r.digest.slice(0, 12)}…`;
+  render();
+};
+$("archive-audit").onclick = () => {
+  if (!exportedAudit) { loadNote = "export the audit first — archive only replaces exactly what was exported"; render(); return; }
+  if (exportedAudit.head !== auditHead(state.audit) || exportedAudit.entries !== state.audit.length) {
+    loadNote = "audit changed since export (stale anchor) — export again before archiving"; render(); return; }
+  dispatch({ type: "ARCHIVE_AUDIT", expectedHead: exportedAudit.head,
+    expectedEntries: exportedAudit.entries });
+  if (!state.lastError) { exportedAudit = null; $("audit-export").value = ""; render(); }
+};
 
 fetch("BUILD-LOG.md").then(r => r.ok ? r.text() : Promise.reject(new Error(String(r.status))))
   .then(t => { buildLogFile = t; render(); }).catch(() => render());

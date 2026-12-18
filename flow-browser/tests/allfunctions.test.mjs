@@ -85,13 +85,13 @@ const go = (b, addr) => { b.els.address.value = addr; b.els.go.click(); };
 // ---------- PRESENCE: complete control inventory ----------
 test("presence: static control inventory is exactly the audited set", () => {
   const buttons = [...html.matchAll(/<button id="([\w-]+)"/g)].map(m => m[1]);
-  assert.deepEqual(buttons.sort(), ["append-log","back","cloud-toggle","dismiss-onboarding",
-    "forward","go","new-tab","palette-btn","reload","request-approval","save-page-text",
+  assert.deepEqual(buttons.sort(), ["append-log","archive-audit","back","cloud-toggle","dismiss-onboarding",
+    "export-audit","forward","go","new-tab","palette-btn","reload","request-approval","save-page-text",
     "send","step-approve","step-ask","step-tab","vault-btn"].sort());
   const inputs = [...html.matchAll(/<input id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(inputs.sort(), ["address","approval-action","approval-detail",
     "chat-input","log-changed","palette-input","vault-input"].sort());
-  assert.deepEqual([...html.matchAll(/<textarea id="([\w-]+)"/g)].map(m => m[1]), ["page-text"]);
+  assert.deepEqual([...html.matchAll(/<textarea id="([\w-]+)"/g)].map(m => m[1]), ["page-text","audit-export"]);
   const chips = [...html.matchAll(/data-act="chip" data-text="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(chips, ["Summarize this tab","Fact-check this page","Compare tabs","Explain like I'm new"]);
 });
@@ -970,4 +970,68 @@ test("hour-23 Actor execution wiring: approve -> run once -> WARN result, token 
   const forged = b.state(); forged.approvals[0].status = "denied";
   assert.equal(deserializeState(serializeState(forged)).ok, false,
     "actor result on denied approval = shape-invalid");
+});
+
+// hour-25: audit export/archive — the remedy the hour-24 cap refusal
+// names. Export must not mutate state (else its own anchor goes stale);
+// archive only against the exact exported head+count, replaces chain
+// with one anchor entry (evidence preserved in export, never silently
+// evicted), works at cap, forged/stale anchors refused fail-closed.
+test("hour-25 audit export/archive: export unmutating, archive anchored", async () => {
+  const b = await boot();
+  b.els["new-tab"].click(); b.els["new-tab"].click();
+  const before = b.state();
+  assert.equal(before.audit.length, 2);
+  assert.ok(b.els["export-audit"], "export button exists");
+  assert.ok(b.els["archive-audit"], "archive button exists");
+  // Archive before export: refused, nothing dropped.
+  b.els["archive-audit"].click();
+  assert.equal(b.state().audit.length, 2, "no archive without export");
+  // Export: state byte-identical, export text verifies against anchors.
+  b.els["export-audit"].click();
+  assert.deepEqual(b.state().audit, before.audit, "export mutates nothing");
+  const text = b.els["audit-export"].value;
+  const exp = JSON.parse(text);
+  assert.equal(exp.format, "flow-browser-audit-export");
+  assert.equal(exp.entries, 2);
+  assert.equal(exp.head, before.audit[1].hash);
+  assert.equal(verifyAudit(exp.audit, { expectedHead: exp.head,
+    expectedEntries: exp.entries }).ok, true, "exported chain verifies");
+  assert.match(b.els["audit-export-note"].textContent, /2 entries/);
+  // Growth after export makes the anchor stale: archive refused.
+  b.els["new-tab"].click();
+  assert.equal(b.state().audit.length, 3);
+  b.els["archive-audit"].click();
+  assert.equal(b.state().audit.length, 3, "stale anchor: archive refused");
+  assert.match(b.els.status.textContent, /export again|stale/i);
+  // Fresh export, then archive: one anchor entry, chain verifies,
+  // archived head/count preserved in the new chain's first entry.
+  b.els["export-audit"].click();
+  const exp2 = JSON.parse(b.els["audit-export"].value);
+  b.els["archive-audit"].click();
+  const after = b.state();
+  assert.equal(after.audit.length, 1, "archived to single anchor entry");
+  assert.equal(after.audit[0].kind, "audit-archive");
+  assert.ok(after.audit[0].evidence.includes(`entries=${exp2.entries}`));
+  assert.ok(after.audit[0].evidence.includes(`head=${exp2.head}`));
+  assert.equal(verifyAudit(after.audit).ok, true);
+  assert.equal(deserializeState(serializeState(after)).ok, true, "reloads");
+  // Shell usable again after archive.
+  b.els["new-tab"].click();
+  assert.equal(b.state().audit.length, 2);
+  // Core fail-closed: forged anchor / empty audit refused, no mutation.
+  let s = createShellState(1);
+  s = shellReduce(s, { type: "ARCHIVE_AUDIT", expectedHead: "genesis",
+    expectedEntries: 0, now: 2 });
+  assert.match(s.lastError, /empty|nothing/i);
+  s = shellReduce(s, { type: "NEW_TAB", now: 3 });
+  const forged = shellReduce(s, { type: "ARCHIVE_AUDIT",
+    expectedHead: "0".repeat(64), expectedEntries: 1, now: 4 });
+  assert.match(forged.lastError, /anchor|export/i);
+  assert.equal(forged.audit.length, 1, "forged anchor drops nothing");
+  const good = shellReduce(s, { type: "ARCHIVE_AUDIT",
+    expectedHead: s.audit[0].hash, expectedEntries: 1, now: 5 });
+  assert.equal(good.lastError, "");
+  assert.equal(good.audit.length, 1);
+  assert.equal(good.audit[0].kind, "audit-archive");
 });

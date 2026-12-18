@@ -81,6 +81,10 @@
     <div class="row"><input id="log-changed" placeholder="What changed"><button id="append-log">Append session entry</button></div>
     <h3>Audit Log</h3>
     <div id="audit"></div>
+    <div class="row"><button id="export-audit">Export audit (JSON download)</button>
+    <button id="archive-audit">Archive exported audit</button></div>
+    <p id="audit-export-note" class="muted">Export first: archive only replaces exactly what was exported, seeding a new chain with its head anchor. The shell cannot prove you saved the download — archiving is your assertion that you kept it.</p>
+    <textarea id="audit-export" rows="3" readonly placeholder="Export text appears here only if download is unavailable"></textarea>
   </aside>
 </main>
 <footer id="status"></footer>

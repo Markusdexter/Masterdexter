@@ -768,3 +768,35 @@ status: WARN
 - Next hour-25: push read-back; then audit export/archive path or
   sensitive-action plan UI by queue.
 status: WARN
+
+## hour-25 audit export/archive — claimed 2026-12-18 23:00 CET
+Files: src/audit.mjs, src/core.mjs, src/app.mjs, index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: export mutates nothing (anchor cannot stale itself); archive
+only exact exported head+count; evidence moves to export file, never
+silently evicted; forged/stale/empty/broken refused fail-closed;
+branch-only batch push after, no main without per-action; WARN stays.
+status: WARN
+- Baseline measured: 160 pass/0 fail. rustc/cargo/ollama/llama-cli absent.
+- RED first: hour-25 test failed (no export/archive controls).
+- Fix: buildAuditExport/verifyAuditExport (format v1, entries, head,
+  sha256 digest over entries; verify re-checks digest+chain+anchors);
+  UI Export (JSON download, textarea fallback) + Archive gated on
+  memory-only exported anchor, stale-after-growth refused; core
+  ARCHIVE_AUDIT bypasses audit cap (the remedy), seeds new chain with
+  audit-archive anchor entry (entries+head evidence).
+- GREEN: hour-25 1/1 (unmutating export, stale refusal, archive
+  anchor, reload, core forged/empty refusals); full suite 161 pass/
+  0 fail, run twice identical. Adversarial probe: tampered detail,
+  truncated entries, garbage JSON, broken-chain export all refused.
+- Residual: shell cannot prove download was saved (archive = user
+  assertion, labelled); no import/restore UI yet (verifyAuditExport
+  is the pure core for it). Tauri/Rust + local AI absent (measured),
+  Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, main 89c13e08 to re-verify, stage sync +
+  secret grep first, no main without per-action approval); result in
+  goal run-log / next hour.
+- Next hour-26: push read-back; then sensitive-action plan UI or
+  audit import/verify UI by queue.
+status: WARN

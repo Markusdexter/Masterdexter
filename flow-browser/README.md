@@ -42,7 +42,13 @@ local-AI limits, URL policy.
   memory only and never persisted (reload loses it); approving alone
   executes nothing. Live growth caps (hour-24) refuse honestly at the
   reload limits (200 tabs / 20k messages, approvals, build-log, audit /
-  1k history per tab) instead of silently evicting evidence. A separate
+  1k history per tab) instead of silently evicting evidence. Audit
+  export/archive (hour-25) is the remedy at the audit cap: export is a
+  pure, self-verifying JSON download (chain + head/count anchor +
+  digest; tamper/truncation detectable), and archive only replaces
+  exactly the exported head+count, seeding the new chain with that
+  anchor. The shell cannot prove the download was saved — archiving is
+  the user's assertion they kept it, labelled in the UI. A separate
   Run click (hour-23) executes exactly one
   bounded Actor action — local measured analysis of the active tab's
   saved page text through lease+Broker gates — and records a WARN

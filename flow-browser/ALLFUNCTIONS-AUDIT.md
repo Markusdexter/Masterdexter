@@ -171,3 +171,15 @@ tabs/messages/approvals/buildLog/audit/history + message/approval/url
 lengths. Refusal = honest lastError, no mutation, no audit entry, no
 silent eviction; audit cap blocks audited changes (chain append-only),
 no-ops unaffected. Pinned by hour-24 test in tests/core.test.mjs.
+
+## hour-25 audit export/archive (2026-12-18 23:00 CET)
+Export audit button: pure buildAuditExport (no state mutation, so the
+anchor cannot stale itself), JSON download with format/head/count/
+digest; verifyAuditExport re-checks digest + chain + anchors
+(tamper/truncation/garbage refused, probed). Archive button: only
+against the exact exported head+count (memory-only anchor; growth
+after export = stale, refused with export-again notice); core
+ARCHIVE_AUDIT fail-closed on empty/broken/forged anchor, bypasses the
+audit cap (it is the remedy), seeds new chain with entries+head
+anchor. Honest limit: download-save unprovable, labelled in UI.
+Pinned by hour-25 test in tests/allfunctions.test.mjs. WARN stays.
