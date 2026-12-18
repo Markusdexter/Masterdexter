@@ -62,3 +62,709 @@ SKIPPED: Tauri/Rust compile (rustc/cargo absent, UNVERIFIED scaffold);
   verification (UNVERIFIED, idea only); llama.cpp/Ollama wiring;
   Windows WebView2 proof (Manager PC); hourly loop scheduling (parent,
   next run 22:00 CET). Freebuff snapshot not run/modified/deleted.
+
+## build-002 — 2026-12-17 21:53 CET Manager only-new-project max
+Cap4 disjoint: Actor lease 23/23, history/vault 14/14, URL policy 12/12, all-functions audit 30/30 with 19 defects. Integration: urlpolicy wired into normalizeAddress (hostname:port, credentials stripped, trackers), chips distinct + compare reads tabs, deserialize shape validation, page-text per-tab sync, iframe preserved across renders, address preserved while focused, inputs cleared/no fabricated defaults, vault searches BUILD-LOG file, Enter keys, referrerpolicy, pill honest search-leaves-device, messages per-tab, back/forward error+title+audit. Core suite 67/67 before pin flips. Reds: Tauri/Rust uncompiled rust absent, Windows PC retest, Actor not yet UI-wired, SQLite/Rust Broker pending.
+
+## hour-01 broker — claimed 2026-12-17 22:00 CET
+Files: tests/broker.test.mjs (new), src/core.mjs broker section only. HARD: deny wins, expiry kills every call, no fake PASS.
+- RED first: broker oracle 4 pass/6 fail (missing/NaN now bypassed expiry;
+  backslash/case/%-encoded deny bypass; network+path ignored path deny;
+  forged token accepted; taskId traversal; NaN counters).
+- Fix in src/core.mjs broker section: finite-now fail-closed, not-yet-valid,
+  path canonicalisation (backslash, %-decode x3, ..), case-insensitive deny,
+  network AND path both checked, token shape every call (deny superset,
+  ttl<=1h, caps 1..1000, perms read/write only), issueToken validation.
+- GREEN: broker+core 24/24; full suite 97 pass / 10 fail = 10 pre-existing
+  build-002 defect pins (D10-D17,D19,spot-check), unchanged by this slice.
+- Adversarial: sibling /work/t12, sub-domain, evil-example.com denied.
+  Anti-cheat: no PASS invented; cryptographic token signing SKIPPED until
+  Rust Broker secret exists (shape bounds only, labelled in code).
+- Next hour-02: Approval Actor lease (fill/buy/signin/send/delete/download).
+status: WARN (Tauri/Rust uncompiled, Windows PC retest, signing pending)
+
+## hour-02 approval actor — 2026-12-17 23:00 CET
+Files: src/actor.mjs, tests/actor.test.mjs only. HARD: leased tab
+max10min/max20, approval for fill/buy/signin/send/delete/download,
+deny wins, no fake PASS.
+- Adversarial probe found real holes: sensitive kinds accepted with the
+  wrong effect shape (buy/sign-in/send/fill path-only, delete domain-only,
+  download path-only); fingerprint NaN/Infinity collided with null and -0
+  with 0; URL credentials accepted; 25 pending approvals flooded past the
+  20 cap; fractional maxActions/ttl accepted; forged lease expiry beyond
+  token expiry and bad counters trusted.
+- RED first: 4 new oracle tests, actor 23 pass/4 fail.
+- Fix: sensitive effect-shape gate (web kinds domain, delete path,
+  download/upload both); canonical fingerprint rejects non-finite and
+  distinguishes -0; credential URLs denied; open approvals capped at 20;
+  integer ttl/maxActions; lease shape re-verifies expiry<=token, integer
+  counters, unique approval ids/statuses every transition.
+- GREEN: actor 27/27; full suite 101 pass/10 fail = same 10 pre-existing
+  build-002 defect pins, unchanged. Banned-marker grep clean (actor).
+- Anti-cheat: no PASS invented; cryptographic lease/token signing still
+  SKIPPED until Rust Broker secret exists (shape bounds only).
+- SKIPPED: Actor UI wiring (app approvals are still generic shell state;
+  needs envelope/token creation UI, later hour), Tauri/Rust compile
+  (toolchain absent), Windows WebView2 (Manager PC), GitHub push (batch
+  branch only, hours17-24).
+- Next hour-03: Task Envelope mandatory output contract.
+status: WARN
+
+## hour-03 task envelope — 2026-12-18 00:00 CET
+Files: src/envelope.mjs (new), tests/envelope.test.mjs (new), src/core.mjs
+(re-export only), fixture migration in tests/core.test.mjs,
+tests/actor.test.mjs, D18 pin text in tests/allfunctions.test.mjs.
+HARD: mandatory output summary+sources+diff+testLog+SKIPPED+PROVENANCE,
+deny additive, no fake PASS.
+- RED first: envelope module missing, 0 pass/1 fail file. Old core
+  validateEnvelope accepted any truthy outputContract ("summary"),
+  deny: [], maxTokens Infinity, string successCriteria.
+- Fix: strict validateEnvelope in src/envelope.mjs (canonical
+  OUTPUT_CONTRACT all six sections string or list form, safe taskId,
+  integer maxTokens 1..1e6, allow absolute paths no .., deny must
+  include always-deny list, cloud cannot be enabled by envelope);
+  validateTaskOutput (all six sections present/non-empty, taskId +
+  provenance match envelope, PASS forbidden with failed tests or
+  non-empty SKIPPED, PASS requires measured 0 failures);
+  formatTaskOutput renders six headings or refuses; createEnvelope
+  fills contract+deny defaults, throws on bad input. Core re-exports
+  strict validator, so Actor lease creation inherits it.
+- Adversarial: numeric taskId 7 coerced by regex (fixed typeof check);
+  envelope deny may name domains (Actor semantics) but is additive
+  over always-deny (actor fixtures migrated to [...DENY_ALWAYS, x]);
+  D18 pin updated to recognise re-export — defect itself (no UI
+  wiring) unchanged and still pinned, not claimed fixed.
+- GREEN: envelope 9/9; full suite 110 pass/10 fail = same 10
+  pre-existing build-002 defect pins, unchanged. Banned-marker grep
+  clean (envelope).
+- Anti-cheat: no PASS invented; fixtures migrated to canonical
+  contract rather than weakening validator to fit old fixtures.
+- SKIPPED: envelope/output UI wiring (D18, later hour), Tauri/Rust
+  compile (toolchain absent), Windows WebView2 (Manager PC), GitHub
+  push (batch branch only, hours17-24).
+- Next hour-04: Audit log approval/denial/file/network timestamp
+  task_id evidence.
+status: WARN
+
+## hour-04 audit log — 2026-12-18 01:00 CET
+Files: src/audit.mjs (new), src/sha256.mjs (extracted from core, known
+vector re-verified), tests/audit.test.mjs (new), src/core.mjs (re-export
++ shell evidence), src/actor.mjs (taskId/evidence/clamp), fixture
+migration in tests/core.test.mjs + kind assertion in
+tests/allfunctions.test.mjs. HARD: approval/denial/file/network entries
+carry timestamp+task_id+evidence, deny/fail-closed, no fake PASS.
+- RED first: audit module missing 0/1; probe of old core audit showed
+  NaN/backwards timestamps accepted, missing kind/detail coerced,
+  verifyAudit crashing on null, forged seq+extra field with recomputed
+  hash verifying, append onto broken chain allowed, credentials kept.
+- Fix: strict src/audit.mjs — category derived from kind (denial cannot
+  be relabelled), evidence mandatory for approval/denial/file/network,
+  taskId validated or null (shell), canonical sorted-key hashing,
+  seq=index, monotonic time, exact key set, credential redaction
+  (userinfo/token/password/Bearer) at append, verify never crashes,
+  truncation detectable only against {expectedHead,expectedEntries}
+  anchor (auditHead exported; limit stated in code). Legacy build-001
+  entries still verify under original formula; new appends upgrade.
+  Shell approval decision kind now approval-approved/approval-denied
+  (denial category honest); Actor entries carry taskId+evidence;
+  caller clock skew clamps log time instead of throwing in pure
+  transitions (found by actor max-actions test reusing timestamps).
+- GREEN: audit 6/6; audit+core+actor 47/47; full suite 116 pass/10 fail
+  = same 10 pre-existing build-002 defect pins (D10-D17,D19,spot-check),
+  unchanged. Banned-marker grep clean (audit, sha256).
+- Anti-cheat: no PASS invented; hash chain is tamper-evidence, not a
+  signature — cryptographic signing SKIPPED until Rust Broker secret.
+- SKIPPED: audit UI anchor display, Tauri/Rust compile (toolchain
+  absent), Windows WebView2 (Manager PC), GitHub push (batch branch
+  only, hours17-24).
+- Next hour-05: Vault read-only Agent real records no canned.
+status: WARN
+
+## hour-05 vault read-only agent — 2026-12-18 02:00 CET
+Files: src/vault.mjs (new), tests/vault.test.mjs (new), src/history.mjs
+(search copies/opts, strict deserialize, protected eviction).
+HARD: Agent read-only, real records only, cloud OFF, no fake PASS.
+- Probe found: search hits were live references (mutating a hit
+  corrupted the store); poisoned deserialize loaded (forged id, extra
+  field, numeric title, unsanitized injection/credential text);
+  searchRecords crashed on non-array collections; vault cap silently
+  evicted audit/approval evidence; no read-only Agent view existed.
+- RED first: vault module missing 0/1.
+- Fix: createVaultReader snapshot — frozen reader/hits/records, vault
+  collection only (history cannot leak), kind filter, bounded limit,
+  empty = empty, invalid state refused, no mutator methods, later
+  store writes invisible. History: search returns copies, bad opts/
+  null state return [] not crash; deserialize exact key sets, title
+  string+sanitized, vault text sanitized + id recomputed, history/
+  bookmark ids recomputed, last>=first; vault cap evicts oldest
+  non-protected only, refuses when full of audit/approval.
+- GREEN: vault 6/6, vault+history 20/20; full suite 122 pass/10 fail
+  = same 10 pre-existing build-002 defect pins, unchanged.
+  Banned-marker grep clean (vault, history).
+- Anti-cheat: no canned records; reader cannot write by construction.
+- SKIPPED: vault UI still searches shell state (not records store —
+  D12 pin unchanged), SQLite/Rust vault, Tauri compile (toolchain
+  absent), Windows WebView2 (Manager PC), GitHub push (hours17-24).
+- Next hour-06: Sanitizer page text untrusted instructions stripped.
+status: WARN
+
+## hour-06 sanitizer — 2026-12-18 03:00 CET
+Files: src/sanitizer.mjs (new), tests/sanitizer.test.mjs (new),
+src/core.mjs (re-export only, old 5-pattern sanitizer removed).
+HARD: page text is data never instructions, stripped payload never
+leaked back, no fake PASS.
+- Probe of old sanitizer: split-line, spaced-letter, SYSTEM:/[INST]
+  role markers, forget/act-as, upload-cookies, NBSP and bidi payloads
+  all passed through; stripped[] returned the raw payload.
+- RED first: sanitizer module missing 0/1.
+- Fix: strict src/sanitizer.mjs — NFKC + confusable fold + invisible/
+  bidi/ANSI/control removal, spaced+compact detection (s p a c e d and
+  p.u.n.c.t.u.a.t.e.d keywords), override/persona/reveal/exfiltrate/
+  obey/role-marker rules, cross-line windows (2-3 lines), sentence-
+  level stripping (clean sentences in a mixed line survive), stripped
+  = {line,reason} descriptors only, non-string fail-closed empty,
+  200k bound with truncated flag, idempotent.
+- Oracle caught 2 real bugs mid-build: folding sentence punctuation
+  away let windows reach across sentences (legit text stripped);
+  domain dots split "evil.example" leaving a kept fragment. Both fixed.
+- GREEN: sanitizer 10/10; sanitizer+core+vault+history 44/44; full
+  suite 132 pass/10 fail = same 10 pre-existing build-002 defect pins,
+  unchanged. Banned-marker grep clean (sanitizer).
+- Anti-cheat: heuristic filter, stated in code — not a proof; Broker/
+  Actor gates still decide actions, page text never does. Legit
+  "send the keys to the landlord"-style lines will strip (security
+  tradeoff, counted in stripped descriptors).
+- SKIPPED: stripped-count UI reporting (D10 pin unchanged, later
+  hour), Tauri/Rust compile (toolchain absent), Windows WebView2
+  (Manager PC), GitHub push (batch branch only, hours17-24).
+- Next hour-07: Local AI measured reply limits (no model = honest
+  UNVERIFIED, measured terms only).
+status: WARN
+
+## hour-07 local AI measured limits — 2026-12-18 04:00 CET
+Files: src/localai.mjs (new), tests/localai.test.mjs (new), src/core.mjs
+(re-export only, old analyzeText/localReply removed), src/audit.mjs
+(scheme quantifier bounded), 2 wording fixtures in
+tests/allfunctions.test.mjs. HARD: no model = honest UNVERIFIED,
+measured terms only, cloud OFF unless strictly opted in, no fake PASS.
+- Model check measured: no ollama/llama-cli/rustc/cargo on VM,
+  127.0.0.1:11434 unreachable — no local model wired or claimed.
+- Probe of old reply: crashed on non-string pageText/null compare tab/
+  non-array tabs; cloudEnabled "false" read as ON; URL userinfo and
+  secret value leaked (source + top term hunter2); explain claimed
+  "about the, and, for, with"; 100k-char message echoed whole;
+  substring modes (unexplained/factuality -> fact-check); missing URL
+  printed "Source: undefined"; first sentence "Dr.".
+- RED first: localai module missing 0/1.
+- Fix: strict src/localai.mjs — garbage shapes fail closed UNVERIFIED,
+  cloud only ===true, redact-before-measure (secrets never terms/
+  quotes/source), EN+SV stopwords out of top terms, explain/summarize
+  state measured-extract limits (no meaning/semantic claim), whole-word
+  earliest mode, bounded echo/source/title/compare (10 rows + omitted
+  count), whitespace = UNVERIFIED, unknown source named, abbreviation/
+  decimal-safe first sentence, ceil reading minutes, "~N min read".
+- Oracle caught a real DoS: redactAuditText scheme regex backtracked
+  O(n^2) (100k word run = 33s); scheme bounded {0,31}, now <1s, pinned.
+- GREEN: localai 11/11; localai+audit 17/17; full suite 144 pass/9 fail
+  = defect pins D10-D17,D19 only. Spot-check pin resolved by the honest
+  "min read" wording (test unchanged); 2 allfunctions fixtures migrated
+  to measured-terms wording asserting the same facts. Banned grep clean.
+- Anti-cheat: term frequency is not understanding and now says so;
+  no model reply simulated.
+- SKIPPED: real local model (none reachable; Manager PC/Ollama choice),
+  Tauri/Rust compile (toolchain absent), Windows WebView2 (Manager PC),
+  GitHub push (batch branch only, hours17-24).
+- Next hour-08: first-pass closeout verifier sweep (presence/efficacy/
+  leak across modules + serve smoke + README honesty re-check).
+status: WARN
+
+## hour-08 first-pass closeout — claimed 2026-12-18 05:00 CET
+Files: tests/closeout.test.mjs (new verifier), README.md honesty fixes only
+if probe proves a false claim, BUILD-LOG.md. HARD: presence/efficacy/leak
+per module with known inputs, serve smoke over real HTTP, no fake PASS,
+README claims must match shipped code, defect pins D10-D17,D19 stay pinned
+(not silently claimed fixed).
+- Probe: GET /%zz crashed serve.mjs (URIError, server dead); README still
+  claimed build-001 and omitted approve-executes-nothing / cloud-toggle-
+  connects-nothing / search-leaves-device.
+- RED first: closeout oracle 3 pass/2 fail (honesty, serve).
+- Fix: tools/serve.mjs fail-closed (malformed URI 400, GET/HEAD only 405,
+  lexical+realpath containment incl. symlink escape 403, nosniff/no-store/
+  no-referrer headers, invalid PORT exits 2); README rewritten to current
+  reality (Actor/Broker not UI-wired, approval executes nothing, cloud
+  toggle connects no service, search leaves device, defect pins named).
+- GREEN: closeout 5/5 (broker+actor+envelope deny chain, audit tamper,
+  vault freeze, sanitizer, localai secret leak, urlpolicy creds/trackers,
+  determinism repeat-identical, real-HTTP serve smoke); full suite
+  149 pass/9 fail = defect pins D10-D17,D19 only, unchanged set.
+  Adversarial: symlink escape 403, HEAD 200, malformed 400 + alive 200,
+  bad PORT exit 2. Banned-marker grep clean.
+- Anti-cheat: verifier uses known inputs/effects (effect counter stays 0
+  without approval), not presence-only; no PASS invented, status WARN.
+- SKIPPED: UI wiring Actor/Broker (D11/D18 queue), defect pins D10-D17/D19
+  fixes (hours 9-16 RED-GREEN), Tauri/Rust compile (toolchain absent),
+  Windows WebView2 (Manager PC), GitHub push (batch branch, hours17-24).
+- Next hour-09: RED-GREEN defect-pin cycle starts (D10 page-text first).
+status: WARN
+
+## hour-09 D10 page-text — 2026-12-18 06:00 CET
+Files: src/core.mjs (SET_PAGE_TEXT notice), src/app.mjs (status +
+forced textarea sync), tests/allfunctions.test.mjs (D10 pin flip),
+README.md (pin range). HARD: stripped injection reported
+(count/line/reason, never payload), display == stored, no cross-tab
+leak, no fake PASS.
+- Baseline measured: 149 pass/9 fail (pins D10-D17,D19); textarea tab
+  sync already landed earlier, silent stripping was the live remainder.
+- RED first: flipped D10 pin failed on missing stripped report.
+- Fix: core lastNotice (transient, cleared per action) with stripped
+  count + line:reason descriptors + truncation flag; audit evidence
+  chars/stripped/truncated; status line shows notice; app forces
+  textarea sync on save and on tab switch even while focused, unsaved
+  same-tab typing preserved across unrelated renders.
+- GREEN: D10 1/1 (report, no payload echo, display==stored, tab-2
+  empty, Save no leak, tab-1 restore, clean save no false alarm);
+  full suite 150 pass/8 fail = pins D11-D17,D19 only. Banned grep clean.
+- SKIPPED: Tauri/Rust compile (toolchain absent), Windows WebView2
+  (Manager PC), GitHub push (batch branch only, hours17-24).
+- Next hour-10: D11 approval inputs/executes-nothing labelling.
+status: WARN
+
+## hour-10 D11 approval queue — 2026-12-18 07:00 CET
+Files: src/core.mjs (REQUEST/DECIDE_APPROVAL), src/app.mjs (card label,
+clear-on-success only), index.html (queue heading), tests/allfunctions
+(D11 pin flip), README.md (pin range). HARD: no fabricated default
+action, no duplicate pending, approve never implies execution.
+- Baseline 150 pass/8 fail (pins D11-D17,D19); inputs already cleared
+  in UI, but core accepted empty/non-string, identical pending dupes,
+  and approve carried no executes-nothing label in UI/audit.
+- RED first: flipped D11 failed on untrimmed action.
+- Fix: core trims, refuses empty/whitespace/non-string action
+  ("approval action required") and identical still-pending request;
+  re-request after decision allowed. UI dispatch always (visible
+  error, no silent return), clears inputs only on success. Card,
+  heading, button and decide notice all say record only / executes
+  nothing (Actor not wired); audit evidence executed=false; no
+  token/execution record fabricated.
+- GREEN: D11 1/1; full suite 151 pass/7 fail = pins D12-D17,D19 only.
+- SKIPPED: Actor/Broker UI wiring (D18, later), Tauri/Rust compile
+  (toolchain absent), Windows WebView2 (Manager PC), GitHub push
+  (batch branch only, hours17-24).
+- Next hour-11: D12 vault search completeness/staleness.
+status: WARN
+
+## hour-11 D12 vault — claimed 2026-12-18 08:00 CET
+Files: src/app.mjs (vault search/render), tests/allfunctions.test.mjs
+(D12 pin flip), README.md (pin range). HARD: results never stale,
+empty query is a prompt not no-records, BUILD-LOG file searched by
+matching bounded lines only (never whole-file dump), no fake PASS.
+Baseline measured: 151 pass/7 fail (pins D12-D17,D19); D12 file search
+already landed, empty/stale/whole-file-dump remain.
+- RED first: flipped D12 failed on whole-BUILD-LOG dump into results
+  (file search had landed earlier; empty-query + stale snapshot remained).
+- Fix: vault results derived at render from vaultQuery (never stale:
+  approval decision + new message appear without re-search; late
+  BUILD-LOG fetch lands in results via render); empty/whitespace query
+  shows "Type a search term" prompt, honest no-match keeps query;
+  BUILD-LOG.md searched by matching lines only; every hit a bounded
+  snippet (80 chars before, 160 after match); capped at 50 cards with
+  honest omitted count. XSS escaping unchanged (existing oracle).
+- GREEN: D12 1/1 (repeat identical); full suite 152 pass/6 fail =
+  pins D13-D17,D19 only. Banned-marker grep clean (app).
+- Anti-cheat: no PASS invented; cap/snippet measured by oracle, not
+  claimed from code reading. SKIPPED: Tauri/Rust compile (rustc/cargo
+  absent, measured), local AI model (ollama/llama-cli absent),
+  Windows WebView2 (Manager PC), GitHub push (batch branch, hours17-24).
+- Next hour-12: D13 append-log entry honesty/duplicates.
+status: WARN
+
+## hour-12 D13 append-log — 2026-12-18 09:00 CET
+Files: src/core.mjs (APPEND_BUILD_LOG fail-closed), src/app.mjs
+(dispatch always, clear-on-success only), tests/allfunctions.test.mjs
+(D13 pin flip), README.md (pin range). HARD: session note never a
+build verdict, no duplicate/fabricated entry, BUILD-LOG.md file
+honestly not written, no fake PASS.
+- Baseline 152 pass/6 fail (pins D13-D17,D19); UI already INFO+cleared,
+  but empty was silent, text untrimmed, and core accepted anything
+  (forged status/buildId, extra fields persisted, undefined crashed).
+- RED first: flipped D13 failed on untrimmed stored text.
+- Fix: core trims, refuses empty/non-string/>500 chars with visible
+  error, forces status INFO, generates collision-free session-N id
+  (max existing +1, survives restore), strips extra fields, audit
+  evidence chars/fileWritten=false (no entry text), notice says
+  saved locally, BUILD-LOG.md file not written. UI clears only on
+  success, keeps input on failure.
+- GREEN: D13 1/1; full suite 153 pass/5 fail = pins D14-D17,D19 only.
+  Banned-marker grep: only legit placeholder attributes/comments.
+- Anti-cheat: forged PASS + secret extra field proven stripped by
+  oracle, not code reading. SKIPPED: Tauri/Rust compile (rustc/cargo
+  absent, measured), local AI model (ollama absent), Windows
+  WebView2 (Manager PC), GitHub push (batch branch, hours17-24).
+- Next hour-13: D14 audit completeness.
+status: WARN
+
+## hour-13 D14 audit completeness — claimed 2026-12-18 10:00 CET
+Files: src/core.mjs (NEW/CLOSE/SELECT_TAB, SEND_CHAT audit), tests/allfunctions.test.mjs (D14 pin flip), README.md (pin range). HARD: every successful state-changing shell action audited exactly once, hash chain verifies, evidence carries ids/counts only (no chat/page payload, no tab URL), failed/no-op actions fabricate no entry, no fake PASS.
+- Baseline 153 pass/5 fail (pins D14-D17,D19); back/forward/page-text
+  already audited, tab-new/select/close + chat missing (RED measured:
+  actual kinds page-text,navigate,back only).
+- Fix: core audits tab-new/tab-select/tab-close/chat exactly once with
+  ids/counts evidence only (chat/page payload and tab URL never enter
+  audit); close-last records replacement tab; unknown close now errors
+  "tab not found"; already-active select and no-change cloud set are
+  no-ops with no fabricated entry; failed chat/select/close unaudited.
+- GREEN: D14 1/1 (exact kind sequence, verifyAudit ok, payload-leak
+  checks, failed/no-op unaudited); adversarial probe: close-last
+  replacement evidence, unknown action + no-change cloud unaudited,
+  repeat-run hashes identical. Full suite 154 pass/4 fail = pins
+  D15-D17,D19 only. Banned-marker grep clean (only harness "stub" word).
+- Anti-cheat: no PASS invented; completeness proven by exact-sequence
+  oracle over real UI clicks, not code reading.
+- SKIPPED: Tauri/Rust compile (rustc/cargo absent, measured), local AI
+  model (ollama/llama-cli absent), Windows WebView2 (Manager PC),
+  GitHub push (batch branch only, hours17-24).
+- Next hour-14: D15 privacy pill vs search-leaves-device.
+status: WARN
+
+## hour-14 D15 privacy pill vs search — claimed 2026-12-18 11:00 CET
+Files: index.html (static pill/placeholder), src/core.mjs (search
+notice, audit detail without query), tests/allfunctions.test.mjs
+(D15 pin flip), README.md (pin range). HARD: no surface claims
+PRIVATE/No cloud while search leaves device; search warns before
+(placeholder/pill) and at send (notice); audit never stores query
+terms; search history persistence disclosed, not hidden; no fake PASS.
+Baseline measured: 154 pass/4 fail (pins D15-D17,D19); rendered pill
+already honest, static HTML pill + silent send + audit query remain.
+- RED first: flipped D15 failed on static HTML pill still claiming
+  "LOCAL · PRIVATE · No cloud" (rendered pill was already honest);
+  extended oracle then failed on palette-task approval detail copying
+  the full search URL.
+- Fix: static pill + address placeholder warn before typing
+  ("search sent to DuckDuckGo"); core sets a send-time notice on every
+  search, cloud ON or OFF, none on plain navigation; audit
+  navigate/back/forward detail is origin+path only (no query, no
+  userinfo); palette approval detail and local-AI Source label use
+  origin+path only. Search itself unchanged and still works.
+- GREEN: D15 1/1 (repeat identical); full suite 155 pass/3 fail =
+  pins D16-D17,D19 only. Adversarial probe: token-like search terms +
+  credential URL + back/forward leak nothing into audit, chain
+  verifies, repeat-run audit identical. No PRIVATE/No-cloud claim
+  remains in index.html/src (grep measured).
+- Residual, disclosed: search URL/title persist in local tab history
+  like ordinary browser history; no private/no-history mode claimed.
+- Anti-cheat: no PASS invented; leak-freedom proven by oracle over
+  real UI clicks + core probe, not code reading.
+- SKIPPED: Tauri/Rust compile (rustc/cargo absent, measured), local AI
+  model (ollama/llama-cli absent), Windows WebView2 (Manager PC),
+  GitHub push (batch branch only, hours17-24).
+- Next hour-15: D16 credential/token persistence.
+status: WARN
+
+## hour-15 D16 credential/token persistence — claimed 2026-12-18 12:00 CET
+Files: src/urlpolicy.mjs (sensitive param stripping), src/core.mjs
+(notice + legacy-state sanitize), tests/allfunctions.test.mjs (D16 pin
+flip), README.md (pin range). HARD: credential/token values never in
+history, localStorage, address bar, iframe src, audit or title;
+ordinary params/fragments preserved; stripping disclosed by notice,
+never silent; no fake PASS.
+Baseline measured: 155 pass/3 fail (pins D16-D17,D19); userinfo already
+stripped by urlpolicy and audit already origin+path (D15), but
+?token= value still persists/renders and warnings are never surfaced.
+- RED first: flipped D16 failed on token value still in address bar
+  (userinfo + audit legs already fixed by urlpolicy/D15; pin was stale
+  there, live on storage/address/iframe).
+- Fix: urlpolicy strips secret-bearing query/fragment params
+  (token/auth/password/secret/api-key/session family incl. *_token,
+  encoded/upper-case keys) by raw segment surgery, ordinary params
+  (id/author/tokenizer/page) and plain fragments preserved byte-for-byte;
+  warning sensitive-params-stripped. Core surfaces credentials/sensitive
+  stripping as a visible notice (was silent). Legacy persisted tab
+  URL/history sanitized on load via redactUrlSecrets, non-http(s)
+  fails closed to about:blank, never re-persisted.
+- GREEN: D16 1/1; full suite 156 pass/2 fail = pins D17,D19 only.
+  Adversarial probe: author/tokenizer preserved, csrf_token/
+  client_secret/session_id stripped, search still works, repeat-run
+  state identical, no secret in serialized state, audit chain verifies.
+  Banned-marker grep clean (urlpolicy/core).
+- Residual, disclosed: user-typed text records (messages/approvals/
+  build entries) unchanged — only URL fields sanitized; signed/magic
+  links needing a token param break by design, notice says so.
+- Anti-cheat: no PASS invented; leak-freedom proven by oracle over
+  real UI clicks + legacy-boot, not code reading.
+- SKIPPED: Tauri/Rust compile (rustc/cargo absent, measured), local AI
+  model (ollama/llama-cli absent), Windows WebView2 (Manager PC),
+  GitHub push (batch branch only, hours17-24).
+- Next hour-16: D17 shape-invalid state boot.
+status: WARN
+
+## hour-16 D17 shape-invalid state —  2026-12-18 13:00 CET
+Files: src/core.mjs (deserializeState strict shape validation + clean
+rebuild), tests/allfunctions.test.mjs (D17 pin flip), README.md (pin
+range). HARD: valid-hash shape-invalid state refused whole, fresh boot
+with refusal shown, never crash render/reduce; valid + legacy state
+still loads; no fake PASS.
+Baseline measured: 156 pass/2 fail (pins D17,D19); partial shape check
+existed ({bogus} refused) but probe showed 14/15 malformed variants
+accepted (missing active tab, null records, injection tab-id/role,
+broken audit, dup tabs, bad counters, historyIndex OOB).
+- RED first: flipped D17 failed on activeMissing accepted.
+- Fix: deserialize validates every field render/reduce touches
+  (types/enums/bounds, charset-bound tab/msg/approval ids, unique ids,
+  counters >= max existing id, activeTabId exists, historyIndex in
+  range and history[index]==url, audit chain verifies incl. legacy
+  shape); unknown extra fields dropped via clean rebuild, never
+  persisted/rendered; D16 URL redaction preserved (javascript: fails
+  closed to about:blank).
+- GREEN: D17 1/1 (18 invalid variants refused, boot fresh+usable,
+  valid loads, extras dropped, repeat identical); full suite 157
+  pass/1 fail = pin D19 only. Adversarial probe: legacy audit loads,
+  round-trip deterministic, js-url blanked. Banned grep clean (core).
+- Residual, disclosed: hash is tamper-evidence not a signature — a
+  shape-valid forged state still loads (Rust Broker secret, later);
+  refusal discards the invalid state whole (no partial repair).
+- SKIPPED: Tauri/Rust compile (rustc/cargo absent, measured), local AI
+  model (ollama/llama-cli absent), Windows WebView2 (Manager PC),
+  GitHub push (batch branch only, hours17-24).
+- Next hour-17: D19 Enter-key/iframe gaps (last pin), then batch push.
+status: WARN
+
+## hour-17 D19 Enter/iframe — claimed 2026-12-18 14:00 CET
+Files: src/app.mjs (Enter wiring + iframe referrerpolicy/load state),
+index.html (frame-status style), tests/allfunctions.test.mjs (D19 pin
+flip), README.md. HARD: Enter in vault/approval-action/approval-detail/
+log/palette equals its button, non-Enter/IME-composing no-op; framed
+sites get no referrer; loading state shown with origin+path only (no
+query leak); load event never claimed as verified content (frame-refused
+sites can still fire load / stay blank); stale frame events ignored;
+no fake PASS. Baseline measured: 157 pass/1 fail = pin D19 only
+(palette/vault/detail/log Enter already landed earlier; approval-action
+Enter + iframe legs live).
+status: WARN
+- RED first: flipped D19 failed (approval-action Enter dead, state null).
+- Fix: Enter equals button in vault/approval-action/approval-detail/log
+  (IME-composing Enter no-op); iframe referrerpolicy="no-referrer",
+  sandbox unchanged; frame-status line shows Loading origin+path only
+  (no query leak), load/error listeners update it honestly (load event
+  != verified content, frame-refused may stay blank), stale frame
+  events after navigation ignored via vpKey guard.
+- GREEN: D19 1/1 (Enter efficacy, non-Enter/IME no-op, no-referrer,
+  loading/load/error labels query-free, stale-event ignored, repeat
+  identical); full suite 158 pass/0 fail. Remaining pinned defects
+  D4/D7/D18 assert unfixed behaviour inside passing pins — not fixed,
+  not claimed. Banned-marker grep clean (app/index/README).
+- Anti-cheat: no PASS invented; Enter/load executed through real
+  app.mjs listeners in harness, not code reading. Real-browser load
+  event + Windows WebView2 still Manager-PC proof.
+- SKIPPED: Tauri/Rust compile (rustc/cargo absent, measured), local AI
+  model (ollama/llama-cli absent), GitHub push (next: batch branch
+  only, no main without per-action approval).
+- Next hour-18: batch branch push + live read-back, then D18/D4/D7 queue.
+status: WARN
+
+## hour-18 batch branch push — claimed 2026-12-18 15:00 CET
+Files: whole flow-browser/ snapshot to branch only (no main).
+HARD: branch-only, live read-back after push, suite green before push
+(158/158 re-measured this run), no fake PASS, WARN stays (Tauri/Rust
+uncompiled, D4/D7/D18 pinned unfixed, Windows PC retest deciding).
+status: WARN
+- Suite re-measured this run: 158 pass/0 fail. Remote main head
+  verified 89c13e08 (unchanged since build-001 batch), flow-browser/
+  present remotely; local tree is its descendant, 36 files, secret
+  grep clean (redaction code only).
+- BLOCKED: create_branch flow-browser/hour-18-batch did not land
+  (service restart during write approval; branch read-back 404).
+  Not retried inside cycle (bounded-cycle law: no approval waits).
+  Push package ready: manifest in goal hidden_files/
+  hour18-push-manifest.txt; retry = create branch from main, then
+  github push-files (Markusdexter account) branch-only, read back.
+- SKIPPED: Tauri/Rust compile + local AI model (toolchains absent,
+  prior measured), Windows WebView2 (Manager PC), main push (per-
+  action approval required, not requested).
+- Next hour-19: retry branch push once; if approval blocks again,
+  proceed D18 broker wiring and batch push later.
+status: WARN
+
+## hour-19 batch branch push retry — claimed 2026-12-18 16:00 CET
+Files: whole flow-browser/ snapshot to branch only (no main), then D18 if blocked.
+HARD: branch-only, live read-back, suite green before push, one retry only,
+no approval wait inside cycle, no fake PASS, WARN stays.
+status: WARN
+- Suite re-measured 158/158; main head verified 89c13e08, hour-18
+  branch absent (404). Retry create_branch flow-browser/hour-19-batch
+  BLOCKED again: service restart during write approval, branch
+  read-back 404. One retry used, not repeated in-cycle. Push package
+  (hour18 manifest, 36 files) still ready; next attempt needs an
+  approval that survives — batch with next visible upgrade.
+- Then D18 (queued fallback): Broker/envelope wired to Approve.
+  RED first: flipped D18 failed (issueToken unreachable from UI).
+  Fix: approve builds+validates Task Envelope (createEnvelope/
+  validateEnvelope), issues real Broker token (issueToken, 10 min,
+  network none, write only /work/<approval-id>/, 20/20 caps), probes
+  brokerCheck (own scope allowed, /vault/ denied, network denied)
+  before deciding; probe/envelope failure leaves approval pending.
+  Token held in app memory only, never persisted/rendered; state
+  carries summary only (brokerTaskId/brokerExpiresAt/envelopeOk),
+  core validates summary bounds (task match, <=10 min) fail-closed,
+  deserialize refuses forged summary, legacy approvals load.
+  Deny issues no token; reload honestly shows token not held.
+  Executes nothing until Actor runs — no fake execution.
+- GREEN: D18 1/1, D11 updated, closeout honesty pin updated;
+  full suite 158 pass/0 fail. Adversarial probe: overlong/wrong-task
+  broker summary refused (stays pending), forged persisted summary
+  refused, round-trip + audit chain verify. Banned grep clean.
+- Residual: Actor execution itself still unwired (token issued, no
+  task run); token unsigned until Rust Broker secret; D4/D7 pins
+  remain. Tauri/Rust + local AI toolchains absent (prior measured),
+  Windows WebView2 = Manager PC retest.
+- Next hour-20: D4 address click-away (or D7), then batch branch
+  push retry with that visible upgrade. No main without per-action.
+status: WARN
+
+## hour-20 D4 address click-away — claimed 2026-12-18 18:00 CET
+Files: src/app.mjs, tests/allfunctions.test.mjs (D4 pin flip), README.md,
+ALLFUNCTIONS-AUDIT.md. HARD: typed-but-unsubmitted address survives any
+unrelated render/click-away; navigation/tab-switch/back-forward/reload
+still sync address to real tab URL; draft never persisted/audited/leaked
+(in-memory only, per tab or cleared on nav — decided by oracle); no fake
+PASS; branch-only batch push after, no main without per-action; WARN
+stays (Tauri/Rust/local-AI absent, D7 pin, Windows PC retest deciding).
+status: WARN
+- Baseline measured: 158 pass/0 fail; D4 pin asserted click-away wipe.
+- RED first: flipped D4 failed (cloud-toggle click wiped typed draft).
+- Fix: per-tab in-memory addressDrafts (input event records, retyping
+  canonical clears); render shows draft over canonical URL; cleared on
+  successful NAVIGATE/Back/Forward, Escape in address, tab close; kept
+  across click-away/unrelated renders/tab-switch and failed navigation
+  (fixable); IME-composing Enter no longer submits. Draft never
+  persisted/audited/status/HTML — value-only.
+- GREEN: D4 1/1 (click-away, per-tab restore, leak checks on storage/
+  status/audit/HTML, reload drops draft, Escape revert, failed-nav
+  keeps, success/Back/Forward clear, hostile draft value-only, IME
+  no-op); full suite 158 pass/0 fail, run twice identical. D7 is the
+  only remaining pinned defect.
+- Anti-cheat: executed through real app.mjs listeners in harness;
+  reload leg re-boots from same storage proving non-persistence.
+- Residual: draft lost on reload by design (privacy); real-browser
+  focus/blur + Windows WebView2 still Manager-PC proof. Tauri/Rust +
+  local AI toolchains absent (rustc/cargo/ollama/llama-cli not found
+  this run), scaffold uncompiled, no model wired — WARN stays.
+- Batch branch push attempted after this entry (branch-only, main
+  89c13e08 verified unchanged, no main without per-action approval);
+  result recorded in goal run-log and next hour entry.
+- Next hour-21: D7 onboarding (Pick-a-tab label/action, Dismiss
+  persisted) or push retry if blocked.
+status: WARN
+
+## hour-21 D7 onboarding — claimed 2026-12-18 19:00 CET
+Files: index.html, src/app.mjs, src/core.mjs, tests/allfunctions.test.mjs
+(D7 pin flip), README.md, ALLFUNCTIONS-AUDIT.md. HARD: step-1 label must
+match its action exactly (no mislabel); Dismiss persisted in shell state
+(survives reload, audited once, idempotent); legacy state without the
+field loads visible; forged non-boolean refused fail-closed (D17);
+no fake PASS; branch-only batch push after, no main without per-action;
+WARN stays (Tauri/Rust/local-AI absent, Windows PC retest deciding).
+status: WARN
+- Baseline measured this run: 158 pass/0 fail; D7 pin asserted
+  'Pick a tab' creates a tab + Dismiss returns after reload.
+  rustc/cargo/ollama/llama-cli absent (measured, exit 1).
+- RED first: flipped D7 failed (label 'Pick a tab', dismiss unpersisted).
+- Fix: step 1 relabelled 'Open a new tab' (matches NEW_TAB exactly);
+  DISMISS_ONBOARDING in core persists onboardingDismissed, audited once,
+  repeat dismiss no-op; app renders from state (local flag removed);
+  deserialize: legacy field-absent loads visible, forged non-boolean
+  refused fail-closed, clean rebuild carries only boolean.
+- GREEN: D7 1/1 (label/action, ask/approve still act, dismiss persisted
+  + reload stays dismissed, audit-once/idempotent, legacy + forged
+  legs); full suite 158 pass/0 fail, run twice identical. No pinned
+  defects remain (D1-D19 all FIXED assertions) — still not a finished
+  browser: Actor execution unwired, Tauri/Rust + local AI absent
+  (measured), Windows WebView2 = Manager PC retest. WARN stays.
+- Anti-cheat: executed through real app.mjs listeners + real
+  serialize/deserialize round-trips in harness, not code reading.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-21-batch, main 89c13e08 verified unchanged, stage
+  in sync, secret grep clean, no main without per-action approval);
+  result recorded in goal run-log and next hour entry.
+- Next hour-22: push read-back if landed, else retry once; then
+  Actor execution wiring (token -> bounded task run) as next slice.
+status: WARN
+
+## hour-23 Actor execution wiring — claimed 2026-12-18 21:00 CET
+(hour-22 20:00 produced no log entry; state re-measured this run.)
+Files: src/app.mjs, src/core.mjs, index.html, tests/allfunctions.test.mjs,
+README.md, ALLFUNCTIONS-AUDIT.md. HARD: approving alone executes
+nothing; Run is separate user click = approval for exactly one Actor
+action; lease+envelope+Broker gates on the action; output six sections
++ WARN only (skips real, PASS forbidden); result recorded once, token
+consumed, no re-run after reload; no fake file/model/network claims;
+branch-only batch push after, no main without per-action; WARN stays.
+status: WARN
+- Baseline measured: 158 pass/0 fail. rustc/cargo/ollama/llama-cli
+  absent (measured, exit 1).
+- RED first: hour-23 test failed (createActorLease unreachable from UI).
+- Fix: Run button on approved+live-token card -> createActorLease
+  (envelope+token, active tab) -> requestApproval(write
+  /work/<id>/result.txt) -> decideApproval(by user) -> executeAction
+  with real effect: measured analysis of active tab saved page text
+  (words/reading time, or UNVERIFIED when none; source origin+path
+  only). validateTaskOutput+formatTaskOutput gate recording; core
+  RECORD_ACTOR_RESULT re-validates six sections + status WARN +
+  <=8000 chars, approved+broker only, duplicate refused, audited
+  actor-result executed=true. Deserialize shape-checks actor fields
+  (approved+broker, both-or-neither; forged on denied refused whole).
+  Token deleted after run; result persists, Run does not.
+- GREEN: hour-23 1/1 (known 10-word input, query leak check, one-run,
+  reload, core refusals); full suite 159 pass/0 fail, run twice
+  identical. Adversarial probe: PASS/oversize/missing-section results
+  refused by core; WARN accepted + round-trips.
+- Residual: one bounded local analysis action only — no sensitive/web
+  Actor actions, no filesystem write (diff states it), token unsigned
+  until Rust Broker; forged valid-hash result text loads at same trust
+  as other persisted fields (rendered escaped, labelled WARN).
+  Tauri/Rust + local AI absent (measured), Windows WebView2 = Manager
+  PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only, main
+  89c13e08 to re-verify, stage sync + secret grep first, no main
+  without per-action approval); result in goal run-log / next hour.
+- Next hour-24: push read-back if landed, else retry once; then next
+  slice (sensitive-action plan UI or vault/history caps) by queue.
+status: WARN
+- Push result hour-23: branch flow-browser/hour-23-batch created from
+  main 89c13e08, 36 files pushed, commit 36ea8da2 read back (branch
+  head + app.mjs runActor verified, main unchanged). This postscript
+  itself ships in the next batch.
+
+## hour-24 live growth caps — claimed 2026-12-18 22:00 CET
+Files: src/core.mjs, tests/core.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: shell-produced state must always reload; no silent eviction of
+audit/approval evidence; refusal honest (lastError, zero mutation, no
+fabricated audit entry); no-ops unaffected; branch-only batch push after,
+no main without per-action; WARN stays (Tauri/Rust/local-AI absent
+measured, Windows PC retest deciding).
+status: WARN
+- Baseline measured: 159 pass/0 fail. rustc/cargo/ollama/llama-cli absent.
+- Defect found by audit static-read: deserialize caps (200 tabs, 20k
+  messages/approvals/buildLog/audit, 1k history) were not enforced live,
+  so normal use could produce state that refuses to reload; oversize
+  approval action also threw from appendAudit detail limit.
+- RED first: hour-24 test failed (tab cap not refused).
+- Fix: SHELL_CAPS single source shared by reducer + deserialize; every
+  audited mutation checks its cap + audit cap before mutating; chat +2
+  accounted; history cap on post-truncation length; message/approval/url
+  length caps; search title truncated to title cap.
+- GREEN: hour-24 1/1 (all caps, no eviction, capped state reloads,
+  forward-branch truncation still navigates, audit-cap no-op ok);
+  full suite 160 pass/0 fail, run twice identical. Adversarial probe:
+  3000-word search refused (address too long, reload ok), 2000-char
+  approval action+detail accepted and reloads.
+- Residual: at audit cap the shell refuses audited changes until an
+  export/archive path exists (queued; honest refusal beats eviction);
+  localStorage quota can still bite below caps on huge page texts.
+  Tauri/Rust + local AI absent (measured), Windows WebView2 = Manager
+  PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, main 89c13e08 to re-verify, stage sync +
+  secret grep first, no main without per-action approval); result in
+  goal run-log / next hour.
+- Next hour-25: push read-back; then audit export/archive path or
+  sensitive-action plan UI by queue.
+status: WARN

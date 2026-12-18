@@ -1,4 +1,5 @@
-import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit } from "./core.mjs";
+import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS } from "./core.mjs";
+import { createActorLease, requestApproval, decideApproval, executeAction, revokeLease } from "./actor.mjs";
 
 const KEY = "flow-browser-state-v1";
 let state, loadNote = "";
@@ -10,11 +11,98 @@ try {
   } else state = createShellState(Date.now());
 } catch { state = createShellState(Date.now()); loadNote = "local storage unavailable, session only"; }
 
-let paletteOpen = false, paletteQuery = "", vaultQuery = "", vaultResults = null, buildLogFile = "", onboarding = true;
+let pageTextTabId = null, forcePageTextSync = false;
+let paletteOpen = false, paletteQuery = "", vaultQuery = null, buildLogFile = "";
 const reloads = new Map();
+// D18: live Broker tokens, memory only — never persisted or rendered.
+const liveTokens = new Map();
+// D4: typed-but-unsubmitted address drafts, per tab, memory only —
+// never persisted, audited or rendered anywhere except #address.
+// Cleared on successful navigation/Back/Forward/Escape/tab-close;
+// kept across unrelated renders, click-away and failed navigation.
+const addressDrafts = new Map();
+const canonicalAddress = tab => tab.url === "about:blank" ? "" : tab.url;
+const buildEnvelope = ap => createEnvelope({ taskId: ap.id,
+    goal: `${ap.action}${ap.detail ? `: ${ap.detail}` : ""}`.slice(0, 4000),
+    constraints: ["network none", "write only inside task work scope", "cloud OFF"],
+    maxTokens: 8000, allow: [`/work/${ap.id}/`], deny: [...DENY_ALWAYS],
+    successCriteria: ["Actor output carries summary+sources+diff+testLog+SKIPPED+PROVENANCE"],
+    failureCriteria: ["any Broker denial", "token expiry"] });
+function approveWithBroker(id) {
+  const ap = state.approvals.find(x => x.id === id);
+  if (!ap || ap.status !== "pending") { dispatch({ type: "DECIDE_APPROVAL", id, decision: "approved" }); return; }
+  const now = Date.now();
+  const envelope = buildEnvelope(ap);
+  const envCheck = validateEnvelope(envelope);
+  if (!envCheck.ok) { loadNote = `envelope invalid: ${envCheck.errors.join("; ")}`; render(); return; }
+  const token = issueToken({ taskId: ap.id, agentId: "actor", now, ttlMs: 600_000,
+    allow: [{ path: `/work/${ap.id}/`, perm: "write" }],
+    network: { mode: "none", domains: [] }, maxFiles: 20, maxActions: 20 });
+  const probes = [
+    brokerCheck(token, { now, path: `/work/${ap.id}/out.txt`, perm: "write" }).allowed === true,
+    brokerCheck(token, { now, path: "/vault/secret", perm: "write" }).allowed === false,
+    brokerCheck(token, { now, networkDomain: "example.com" }).allowed === false];
+  if (!probes.every(Boolean)) { loadNote = "Broker probe failed, approval not decided"; render(); return; }
+  liveTokens.set(ap.id, token);
+  dispatch({ type: "DECIDE_APPROVAL", id, decision: "approved",
+    broker: { brokerTaskId: token.taskId, brokerExpiresAt: token.expiresAt, envelopeOk: true } });
+  if (state.lastError) liveTokens.delete(ap.id);
+}
+// hour-23: explicit second step. The Run click is the user's approval
+// for exactly one Actor action: lease (envelope+live token, active tab)
+// -> requestApproval -> decideApproval(by user) -> executeAction with a
+// real local effect (measured analysis of the active tab's saved page
+// text; no AI model, no network). Declared write scope is Broker-
+// checked; the web shell has no filesystem, so no file is written and
+// the diff says so. Output must pass validateTaskOutput (WARN: skips
+// are real) before core records it once; token is then consumed.
+function runActor(id) {
+  const ap = state.approvals.find(x => x.id === id);
+  const token = liveTokens.get(id);
+  if (!ap || ap.status !== "approved" || ap.actorResult !== undefined || !token) {
+    loadNote = "Actor run unavailable (needs approved approval + live in-memory token, one run only)"; render(); return; }
+  const now = Date.now();
+  const envelope = buildEnvelope(ap);
+  const leaseR = createActorLease({ envelope, token, tabId: state.activeTabId, now });
+  if (!leaseR.ok) { loadNote = `Actor lease refused: ${leaseR.reason}`; render(); return; }
+  const action = { kind: "write", tabId: state.activeTabId,
+    path: `/work/${ap.id}/result.txt`, perm: "write",
+    plan: "one local measured analysis; network none; no sensitive action" };
+  const req = requestApproval(leaseR.lease, action, now);
+  if (!req.ok) { loadNote = `Actor action refused: ${req.reason}`; render(); return; }
+  const dec = decideApproval(req.lease, req.approvalId, "approved", now, { by: "user" });
+  if (!dec.ok) { loadNote = `Actor approval refused: ${dec.reason}`; render(); return; }
+  const tab = active(), src = safeOriginPath(tab.url);
+  const exec = executeAction(dec.lease, req.approvalId, action, now, () => {
+    const a = analyzeText(tab.pageText);
+    return { taskId: ap.id, status: "WARN",
+      summary: tab.pageText
+        ? `Local measured analysis for "${ap.action}": active tab ${src}, saved page text ${tab.pageText.length} chars, ${a.words} words, ~${a.readingMinutes} min read. No AI model, no network.`
+        : `Local measured analysis for "${ap.action}": active tab ${src} has no saved page text — UNVERIFIED (cross-origin text is not read). No AI model, no network.`,
+      sources: [src],
+      diff: `No file written (web shell has no filesystem; Rust Broker pending). Declared write scope /work/${ap.id}/result.txt was Broker-checked, not materialized; result recorded in shell state under ${ap.id}.`,
+      testLog: "Actor gate: envelope validated, Broker write-scope allowed, /vault/ denied, network denied (approve probes); lease 1 action executed and consumed, approval fingerprint matched.",
+      skipped: ["network fetch (network none)", "filesystem write (no FS in web shell)",
+        "AI model inference (none connected)", "sensitive actions (none requested)"],
+      provenance: { agentId: "actor", taskId: ap.id, createdAt: now,
+        inputs: [tab.id, src] } };
+  });
+  revokeLease(exec.lease, now, { by: "user" });
+  if (!exec.ok || !exec.executed) { loadNote = `Actor execution failed: ${exec.reason}`; render(); return; }
+  const outCheck = validateTaskOutput(exec.result, envelope);
+  const formatted = outCheck.ok ? formatTaskOutput(exec.result, envelope) : { ok: false };
+  if (!formatted.ok) { loadNote = "Actor output failed contract validation, not recorded"; render(); return; }
+  dispatch({ type: "RECORD_ACTOR_RESULT", id, result: formatted.text });
+  if (!state.lastError) liveTokens.delete(id); // token consumed by the one run
+}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const active = () => state.tabs.find(t => t.id === state.activeTabId);
+const safeOriginPath = url => {
+  if (url === "about:blank") return url;
+  try { const u = new URL(url); return u.origin + u.pathname; }
+  catch { return "unparseable-url"; }
+};
 
 function dispatch(action) {
   state = shellReduce(state, { ...action, now: Date.now() });
@@ -28,20 +116,41 @@ const COMMANDS = [
   { id: "compare", label: "Compare tabs (measured page text)", run: () => dispatch({ type: "SEND_CHAT", text: "Compare tabs" }) },
   { id: "vault", label: "Open Vault Search", run: () => { render(); $("vault-input")?.focus(); } },
   { id: "task", label: "Start Agent Task (requests approval)", run: () =>
-    dispatch({ type: "REQUEST_APPROVAL", action: "agent task", detail: `Actor task on ${active().url}` }) },
+    // D15: approval record names origin+path only, never the query
+    // (search terms/tokens) or userinfo from the tab URL.
+    dispatch({ type: "REQUEST_APPROVAL", action: "agent task",
+      detail: `Actor task on ${safeOriginPath(active().url)}` }) },
   { id: "log", label: "Show Build Log", run: () => { render(); $("build-log")?.scrollIntoView({ behavior: "smooth" }); } },
 ];
 
+// D12: search is derived at render time from vaultQuery, so results can
+// never go stale against current state. BUILD-LOG.md contributes only
+// matching lines; every hit is a bounded snippet around the match and
+// the list is capped with an honest omitted count (no whole-file dump).
 function vaultSearch(q) {
   const needle = q.trim().toLowerCase();
-  if (!needle) return [];
+  if (!needle) return { empty: true, results: [], omitted: 0 };
+  const snippet = text => {
+    const i = text.toLowerCase().indexOf(needle);
+    if (i < 0) return null;
+    const from = Math.max(0, i - 80);
+    return (from ? "…" : "") + text.slice(from, i + needle.length + 160) +
+      (i + needle.length + 160 < text.length ? "…" : "");
+  };
   const records = [
     ...state.messages.map(m => ({ kind: "message", text: m.text })),
     ...state.audit.map(a => ({ kind: "audit", text: `${a.kind}: ${a.detail}` })),
     ...state.buildLog.map(b => ({ kind: "build", text: `${b.buildId} ${b.status} ${b.changed}` })),
     ...state.approvals.map(a => ({ kind: "approval", text: `${a.action} ${a.detail} ${a.status}` })),
+    ...buildLogFile.split("\n").map(line => ({ kind: "build-file", text: line.trim() })),
   ];
-  return records.filter(r => r.text.toLowerCase().includes(needle));
+  const hits = [];
+  for (const r of records) {
+    const text = r.text && snippet(r.text);
+    if (text) hits.push({ kind: r.kind, text });
+  }
+  return { empty: false, results: hits.slice(0, 50),
+    omitted: Math.max(0, hits.length - 50) };
 }
 
 function render() {
@@ -52,28 +161,69 @@ function render() {
     `<span class="tab ${t.id === state.activeTabId ? "on" : ""}">
        <button data-act="select" data-id="${t.id}">${esc(t.title)}</button>
        <button data-act="close" data-id="${t.id}" aria-label="Close tab">×</button></span>`).join("");
-  $("address").value = tab.url === "about:blank" ? "" : tab.url;
-  $("cloud-pill").textContent = state.cloudEnabled ? "CLOUD OPT-IN ON" : "LOCAL · PRIVATE · No cloud";
+  $("address").value = addressDrafts.has(tab.id) ? addressDrafts.get(tab.id)
+    : canonicalAddress(tab);
+  // D10: textarea always mirrors the active tab's stored text after a tab
+  // switch or a save, even while focused; unsaved typing on the same tab
+  // is preserved across unrelated renders.
+  if(forcePageTextSync || pageTextTabId !== tab.id || document.activeElement!==$("page-text"))
+    $("page-text").value = tab.pageText || "";
+  pageTextTabId = tab.id; forcePageTextSync = false;
+  $("cloud-pill").textContent = state.cloudEnabled ? "CLOUD OPT-IN ON" : "LOCAL · cloud OFF · search leaves device";
   $("cloud-pill").className = "pill " + (state.cloudEnabled ? "amber" : "emerald");
   $("insights").innerHTML =
     `<span>Host: <b>${esc(tab.url === "about:blank" ? "none" : new URL(tab.url).hostname)}</b></span>` +
     `<span>Protocol: <b>${esc(tab.url.startsWith("https:") ? "https" : tab.url === "about:blank" ? "none" : "http")}</b></span>` +
     `<span>Page text: <b>${tab.pageText ? `${a.words} words · ~${a.readingMinutes} min` : "UNVERIFIED (not read cross-origin)"}</b></span>` +
     `<span>Trust: <b>UNVERIFIED</b> (no scoring model connected)</span>`;
-  $("viewport").innerHTML = tab.url === "about:blank"
-    ? `<div class="empty"><h2>No tab loaded</h2><p>Type an address above, or a search. Real pages load in a sandboxed frame; some sites refuse framing and will stay blank — that refusal is the site's, shown honestly.</p></div>`
-    : `<iframe title="web page" sandbox="allow-scripts allow-forms allow-popups" src="${esc(tab.url)}" data-reloads="${reloads.get(tab.id) ?? 0}"></iframe>`;
-  $("messages").innerHTML = state.messages.length
-    ? state.messages.map(m => `<div class="msg ${m.role}"><b>${m.role === "user" ? "You" : "Local"}</b><p>${esc(m.text)}</p></div>`).join("")
+  const vpKey=tab.id+"|"+tab.url+"|"+(reloads.get(tab.id)??0);
+  if($("viewport").dataset.key!==vpKey){ $("viewport").dataset.key=vpKey;
+  if (tab.url === "about:blank") {
+    $("viewport").innerHTML = `<div class="empty"><h2>No tab loaded</h2><p>Type an address above, or a search. Real pages load in a sandboxed frame; some sites refuse framing and will stay blank — that refusal is the site's, shown honestly.</p></div>`;
+  } else {
+    // D19: no referrer to framed sites; loading state names origin+path
+    // only (never the query). A load event is NOT proof of content:
+    // frame-refusing sites can fire load and stay blank, so say so.
+    const label = safeOriginPath(tab.url);
+    $("viewport").innerHTML =
+      `<p class="frame-status" role="status">Loading ${esc(label)} … if it stays blank the site may refuse framing.</p>` +
+      `<iframe title="web page" sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer" src="${esc(tab.url)}" data-reloads="${reloads.get(tab.id) ?? 0}"></iframe>`;
+    const frame = $("viewport").querySelector?.("iframe");
+    const note = $("viewport").querySelector?.(".frame-status");
+    if (frame && note) {
+      const key = vpKey;
+      frame.addEventListener("load", () => { if ($("viewport").dataset.key === key)
+        note.textContent = `Frame load event received for ${label} — content not verified; a blank frame can still mean the site refused framing.`; });
+      frame.addEventListener("error", () => { if ($("viewport").dataset.key === key)
+        note.textContent = `Frame error for ${label} — the site may refuse framing or be unreachable.`; });
+    }
+  } }
+  $("messages").innerHTML = state.messages.filter(m=>m.tabId===state.activeTabId).length
+    ? state.messages.filter(m=>m.tabId===state.activeTabId).map(m => `<div class="msg ${m.role}"><b>${m.role === "user" ? "You" : "Local"}</b><p>${esc(m.text)}</p></div>`).join("")
     : `<p class="muted">No messages yet. No AI model connected; local measured analysis only.</p>`;
   $("approvals").innerHTML = state.approvals.length
     ? state.approvals.map(ap => `<div class="card"><b>${esc(ap.action)}</b> — ${esc(ap.status)}<p>${esc(ap.detail)}</p>
-        ${ap.status === "pending" ? `<button data-act="approve" data-id="${ap.id}">Approve</button>
-        <button data-act="deny" data-id="${ap.id}">Deny</button>` : ""}</div>`).join("")
+        <p class="muted">${ap.status === "pending"
+          ? "Approving validates a Task Envelope and issues a Broker token (in-memory only, 10 min, network none); approving alone executes nothing — Run is a separate click."
+          : ap.actorResult
+            ? "Actor task executed once (local measured analysis, network none); token consumed."
+            : ap.brokerTaskId
+            ? (liveTokens.get(ap.id) && liveTokens.get(ap.id).expiresAt > Date.now()
+              ? `Broker token issued — in-memory only, expires ${new Date(ap.brokerExpiresAt).toISOString()}, network none; executes nothing yet.`
+              : "Broker token was issued (summary only) — token not held after reload or expiry; executes nothing.")
+            : "Record only — executes nothing."}</p>
+        ${ap.actorResult ? `<p><b>Actor result (WARN)</b></p><pre class="logfile">${esc(ap.actorResult)}</pre>` : ""}
+        ${ap.status === "pending" ? `<button data-act="approve" data-id="${ap.id}">Approve (issue Broker token)</button>
+        <button data-act="deny" data-id="${ap.id}">Deny</button>`
+        : ap.status === "approved" && !ap.actorResult && liveTokens.get(ap.id)?.expiresAt > Date.now()
+          ? `<button data-act="run-actor" data-id="${ap.id}">Run Actor task once (local measured analysis, network none)</button>` : ""}</div>`).join("")
     : `<p class="muted">Approval queue empty. Real requests only.</p>`;
-  $("vault-results").innerHTML = vaultResults === null ? `<p class="muted">Search real local records: messages, audit, approvals, build log.</p>`
-    : vaultResults.length ? vaultResults.map(r => `<div class="card"><b>${esc(r.kind)}</b><p>${esc(r.text)}</p></div>`).join("")
-    : `<p class="muted">No records yet for “${esc(vaultQuery)}”.</p>`;
+  const vault = vaultQuery === null ? null : vaultSearch(vaultQuery);
+  $("vault-results").innerHTML = vault === null ? `<p class="muted">Search real local records: messages, audit, approvals, build log.</p>`
+    : vault.empty ? `<p class="muted">Type a search term to search real local records.</p>`
+    : vault.results.length ? vault.results.map(r => `<div class="card"><b>${esc(r.kind)}</b><p>${esc(r.text)}</p></div>`).join("") +
+        (vault.omitted ? `<p class="muted">${vault.omitted} more matching records not shown (first 50).</p>` : "")
+    : `<p class="muted">No records yet for “${esc(vaultQuery.trim())}”.</p>`;
   $("build-log-entries").innerHTML =
     (state.buildLog.length ? state.buildLog.map(b =>
       `<div class="card"><b>${esc(b.buildId)}</b> ${esc(b.status)}<p>${esc(b.changed)}</p></div>`).join("")
@@ -85,8 +235,9 @@ function render() {
   $("status").textContent =
     `Tabs ${state.tabs.length} · Messages ${state.messages.length} · Approvals ${state.approvals.filter(x => x.status === "pending").length} pending` +
     ` · Audit ${state.audit.length} entries, chain ${auditCheck.ok ? "verified" : "BROKEN"} · Cloud ${state.cloudEnabled ? "ON (opt-in)" : "OFF"}` +
-    (loadNote ? ` · ${loadNote}` : "") + (state.lastError ? ` · Error: ${state.lastError}` : "");
-  $("onboarding").style.display = onboarding ? "" : "none";
+    (loadNote ? ` · ${loadNote}` : "") + (state.lastNotice ? ` · ${state.lastNotice}` : "") +
+    (state.lastError ? ` · Error: ${state.lastError}` : "");
+  $("onboarding").style.display = state.onboardingDismissed ? "none" : ""; // D7 persisted
   const pal = $("palette");
   pal.style.display = paletteOpen ? "" : "none";
   if (paletteOpen) {
@@ -105,17 +256,28 @@ document.addEventListener("click", e => {
   if (!b) return;
   const { act, id } = b.dataset;
   if (act === "select") dispatch({ type: "SELECT_TAB", tabId: id });
-  if (act === "close") dispatch({ type: "CLOSE_TAB", tabId: id });
-  if (act === "approve") dispatch({ type: "DECIDE_APPROVAL", id, decision: "approved" });
+  if (act === "close") { addressDrafts.delete(id); dispatch({ type: "CLOSE_TAB", tabId: id }); }
+  if (act === "approve") approveWithBroker(id);
   if (act === "deny") dispatch({ type: "DECIDE_APPROVAL", id, decision: "denied" });
+  if (act === "run-actor") runActor(id);
   if (act === "chip") dispatch({ type: "SEND_CHAT", text: b.dataset.text });
 });
 $("new-tab").onclick = () => dispatch({ type: "NEW_TAB" });
-$("back").onclick = () => dispatch({ type: "BACK", tabId: state.activeTabId });
-$("forward").onclick = () => dispatch({ type: "FORWARD", tabId: state.activeTabId });
+const historyMove = type => () => { const id = state.activeTabId;
+  dispatch({ type, tabId: id });
+  if (!state.lastError) { addressDrafts.delete(id); render(); } };
+$("back").onclick = historyMove("BACK");
+$("forward").onclick = historyMove("FORWARD");
 $("reload").onclick = () => { reloads.set(state.activeTabId, (reloads.get(state.activeTabId) ?? 0) + 1); render(); };
-$("go").onclick = () => dispatch({ type: "NAVIGATE", tabId: state.activeTabId, input: $("address").value });
-$("address").addEventListener("keydown", e => { if (e.key === "Enter") $("go").click(); });
+$("go").onclick = () => { const id = state.activeTabId;
+  dispatch({ type: "NAVIGATE", tabId: id, input: $("address").value });
+  if (!state.lastError) { addressDrafts.delete(id); render(); } };
+$("address").addEventListener("input", e => { const tab = active();
+  if (e.target.value === canonicalAddress(tab)) addressDrafts.delete(tab.id);
+  else addressDrafts.set(tab.id, e.target.value); });
+$("address").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.isComposing) $("go").click();
+  if (e.key === "Escape") { addressDrafts.delete(state.activeTabId); render(); } });
 $("cloud-toggle").onclick = () => dispatch({ type: "SET_CLOUD", enabled: !state.cloudEnabled });
 $("palette-btn").onclick = () => { paletteOpen = true; render(); $("palette-input")?.focus(); };
 $("palette-input").addEventListener("input", e => { paletteQuery = e.target.value; render(); $("palette-input").focus(); });
@@ -125,13 +287,12 @@ document.addEventListener("keydown", e => {
 });
 $("send").onclick = () => { dispatch({ type: "SEND_CHAT", text: $("chat-input").value }); $("chat-input").value = ""; };
 $("chat-input").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
-$("save-page-text").onclick = () => dispatch({ type: "SET_PAGE_TEXT", tabId: state.activeTabId, text: $("page-text").value });
-$("request-approval").onclick = () => dispatch({ type: "REQUEST_APPROVAL",
-  action: $("approval-action").value || "agent action", detail: $("approval-detail").value });
-$("vault-btn").onclick = () => { vaultQuery = $("vault-input").value; vaultResults = vaultSearch(vaultQuery); render(); };
-$("append-log").onclick = () => dispatch({ type: "APPEND_BUILD_LOG",
-  entry: { buildId: `session-${state.buildLog.length + 1}`, status: "WARN", changed: $("log-changed").value || "session entry" } });
-$("dismiss-onboarding").onclick = () => { onboarding = false; render(); };
+$("save-page-text").onclick = () => { forcePageTextSync = true;
+  dispatch({ type: "SET_PAGE_TEXT", tabId: state.activeTabId, text: $("page-text").value }); };
+$("request-approval").onclick = () => { dispatch({ type: "REQUEST_APPROVAL", action: $("approval-action").value, detail: $("approval-detail").value }); if (!state.lastError) { $("approval-action").value=""; $("approval-detail").value=""; } };
+$("vault-btn").onclick = () => { vaultQuery = $("vault-input").value; render(); };
+$("append-log").onclick = () => { dispatch({ type: "APPEND_BUILD_LOG", entry: { changed: $("log-changed").value } }); if (!state.lastError) $("log-changed").value = ""; };
+$("dismiss-onboarding").onclick = () => dispatch({ type: "DISMISS_ONBOARDING" }); // D7
 $("step-tab").onclick = () => dispatch({ type: "NEW_TAB" });
 $("step-ask").onclick = () => dispatch({ type: "SEND_CHAT", text: "Summarize this tab" });
 $("step-approve").onclick = () => dispatch({ type: "REQUEST_APPROVAL", action: "onboarding action", detail: "Approve or deny me in the queue" });
@@ -139,3 +300,10 @@ $("step-approve").onclick = () => dispatch({ type: "REQUEST_APPROVAL", action: "
 fetch("BUILD-LOG.md").then(r => r.ok ? r.text() : Promise.reject(new Error(String(r.status))))
   .then(t => { buildLogFile = t; render(); }).catch(() => render());
 render();
+
+// D19: Enter equals the button in every single-line input (IME
+// composition Enter must not submit).
+for(const [id,btn] of [["vault-input","vault-btn"],["approval-action","request-approval"],["approval-detail","request-approval"],["log-changed","append-log"]])
+  $(id).addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing) $(btn).click();});
+$("palette").addEventListener("click",e=>{if(e.target===$("palette")){paletteOpen=false;render();}});
+$("palette-input").addEventListener("keydown",e=>{if(e.key==="Enter"){const c=COMMANDS.find(x=>x.label.toLowerCase().includes(paletteQuery.toLowerCase())); if(c){paletteOpen=false;c.run();render();}}});
