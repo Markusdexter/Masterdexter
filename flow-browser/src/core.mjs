@@ -128,6 +128,23 @@ export const SHELL_CAPS = Object.freeze({ tabs: 200, messages: 20000,
   approvals: 20000, buildLog: 20000, audit: 20000, history: 1000,
   messageChars: 100000, approvalChars: 2000, urlChars: 16384, titleChars: 1000 });
 
+// hour-27: sensitive kinds single source (Actor imports this list).
+// classifySensitiveAction is a word-boundary heuristic over free-text
+// requests so the queue can demand a written plan up front; the real
+// gate remains the Actor lease (kind + plan + fingerprint + Broker).
+export const SENSITIVE_ACTION_KINDS = Object.freeze(
+  ["fill-form", "buy", "sign-in", "send", "delete", "download", "upload"]);
+const SENSITIVE_PATTERNS = [
+  ["fill-form", /\bfill[ -]?form\b/], ["buy", /\b(buy|purchase|checkout)\b/],
+  ["sign-in", /\b(sign[ -]?in|log[ -]?in|login)\b/], ["send", /\bsend\b/],
+  ["delete", /\bdelete\b/], ["download", /\bdownload\b/],
+  ["upload", /\bupload\b/]];
+export function classifySensitiveAction(text) {
+  const t = String(text ?? "").toLowerCase();
+  for (const [kind, re] of SENSITIVE_PATTERNS) if (re.test(t)) return kind;
+  return null;
+}
+
 export function createShellState(now) {
   return { version: 1, tabs: [freshTab("tab-1", now)], activeTabId: "tab-1",
     messages: [], approvals: [], buildLog: [], audit: createAudit(),
@@ -246,17 +263,27 @@ export function shellReduce(state, action) {
       // action, no identical still-pending duplicate.
       const act = typeof action.action === "string" ? action.action.trim() : "";
       const det = typeof action.detail === "string" ? action.detail.trim() : "";
+      const plan = typeof action.plan === "string" ? action.plan.trim() : "";
       if (!act) { s.lastError = "approval action required"; break; }
-      if (act.length > SHELL_CAPS.approvalChars || det.length > SHELL_CAPS.approvalChars) {
-        s.lastError = `approval action/detail too long (max ${SHELL_CAPS.approvalChars} chars)`; break; }
+      if (act.length > SHELL_CAPS.approvalChars || det.length > SHELL_CAPS.approvalChars
+          || plan.length > SHELL_CAPS.approvalChars) {
+        s.lastError = `approval action/detail/plan too long (max ${SHELL_CAPS.approvalChars} chars)`; break; }
+      // hour-27: sensitive requests need a written plan before they
+      // enter the queue (Actor law: plan + one-action approval).
+      const sensitive = classifySensitiveAction(act);
+      if (sensitive && !plan) {
+        s.lastError = `sensitive action (${sensitive}) requires a plan: what, where, and how to undo`; break; }
       if (capped("approval", s.approvals.length + 1, SHELL_CAPS.approvals)) break;
-      if (s.approvals.some(a => a.status === "pending" && a.action === act && a.detail === det)) {
+      if (s.approvals.some(a => a.status === "pending" && a.action === act && a.detail === det
+          && (a.plan ?? "") === plan)) {
         s.lastError = "identical approval already pending"; break;
       }
       const id = `approval-${++s.counters.approval}`;
       s.approvals.push({ id, action: act, detail: det,
+        ...(plan ? { plan } : {}),
         status: "pending", requestedAt: action.now });
-      s.audit = appendAudit(s.audit, { kind: "approval-request", detail: `${id}: ${act}`, evidence: `approval=${id} status=pending` }, auditNow);
+      // Plan text never enters the audit log (Actor law): kind + size only.
+      s.audit = appendAudit(s.audit, { kind: "approval-request", detail: `${id}: ${act}`, evidence: `approval=${id} status=pending sensitive=${sensitive ?? "none"} planChars=${plan.length}` }, auditNow);
       break;
     }
     case "DECIDE_APPROVAL": {
@@ -441,6 +468,7 @@ export function deserializeState(json) {
       const n = isObj(a) ? idNum(a.id, "approval") : null;
       if (n === null || apIds.has(a.id) || !isStr(a.action, 100000)
           || !isStr(a.detail, 100000) || !isTime(a.requestedAt)
+          || (a.plan !== undefined && !(isStr(a.plan, SHELL_CAPS.approvalChars) && a.plan.length > 0))
           || !["pending", "approved", "denied"].includes(a.status)
           || (a.decidedAt !== undefined && !isTime(a.decidedAt))
           || ((a.brokerTaskId !== undefined || a.brokerExpiresAt !== undefined
@@ -479,6 +507,7 @@ export function deserializeState(json) {
     return { ok: true, state: { version: 1, tabs, activeTabId: st.activeTabId,
       messages: st.messages.map(m => ({ id: m.id, role: m.role, text: m.text, at: m.at, tabId: m.tabId })),
       approvals: st.approvals.map(a => ({ id: a.id, action: a.action, detail: a.detail,
+        ...(a.plan !== undefined ? { plan: a.plan } : {}),
         status: a.status, requestedAt: a.requestedAt,
         ...(a.decidedAt !== undefined ? { decidedAt: a.decidedAt } : {}),
         ...(a.brokerTaskId !== undefined ? { brokerTaskId: a.brokerTaskId,

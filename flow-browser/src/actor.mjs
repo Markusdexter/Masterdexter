@@ -9,12 +9,12 @@
 
 import {
   brokerCheck, validateEnvelope, createAudit, appendAudit, verifyAudit, sha256Hex,
+  SENSITIVE_ACTION_KINDS,
 } from "./core.mjs";
 
 export const ACTOR_MAX_TTL_MS = 600_000; // 10 minutes
 export const ACTOR_MAX_ACTIONS = 20;
-export const SENSITIVE_ACTIONS = Object.freeze(
-  ["fill-form", "buy", "sign-in", "send", "delete", "download", "upload"]);
+export const SENSITIVE_ACTIONS = SENSITIVE_ACTION_KINDS; // single source: core.mjs (hour-27)
 export const ACTOR_ACTION_KINDS = Object.freeze(
   ["click", "navigate", "read", "scroll", "focus", "write", ...SENSITIVE_ACTIONS]);
 

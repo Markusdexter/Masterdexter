@@ -109,7 +109,7 @@ test("shell: chat honest without page text, measured with it", () => {
 test("shell: approval queue real transitions + audit", () => {
   let s = createShellState(NOW);
   assert.equal(s.approvals.length, 0);
-  s = shellReduce(s, { type: "REQUEST_APPROVAL", action: "download file", detail: "from example.com", now: NOW + 1 });
+  s = shellReduce(s, { type: "REQUEST_APPROVAL", action: "download file", detail: "from example.com", plan: "fetch to /work, undo by deleting copy", now: NOW + 1 });
   assert.equal(s.approvals[0].status, "pending");
   const id = s.approvals[0].id;
   s = shellReduce(s, { type: "DECIDE_APPROVAL", id, decision: "denied", now: NOW + 2 });

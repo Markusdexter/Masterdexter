@@ -51,7 +51,13 @@ local-AI limits, URL policy.
   the user's assertion they kept it, labelled in the UI. Verify pasted
 export (hour-26) checks a saved export (digest + chain + anchors) and
 states its relation to the current chain — verify-only, never merged
-or restored into live evidence. A separate
+or restored into live evidence. Sensitive-action
+  requests (hour-27: download/upload/delete/send/buy/sign-in/fill-form,
+  word-boundary heuristic over the request text) require a written plan
+  (what, where, how to undo) before they enter the queue — refused at
+  core without one; the card shows SENSITIVE + plan, plan text never
+  enters the audit log, and approving/Run never executes the sensitive
+  action in this web shell. A separate
   Run click (hour-23) executes exactly one
   bounded Actor action — local measured analysis of the active tab's
   saved page text through lease+Broker gates — and records a WARN

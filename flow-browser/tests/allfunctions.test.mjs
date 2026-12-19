@@ -91,7 +91,7 @@ test("presence: static control inventory is exactly the audited set", () => {
   const inputs = [...html.matchAll(/<input id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(inputs.sort(), ["address","approval-action","approval-detail",
     "chat-input","log-changed","palette-input","vault-input"].sort());
-  assert.deepEqual([...html.matchAll(/<textarea id="([\w-]+)"/g)].map(m => m[1]), ["page-text","audit-export","audit-import"]);
+  assert.deepEqual([...html.matchAll(/<textarea id="([\w-]+)"/g)].map(m => m[1]), ["page-text","approval-plan","audit-export","audit-import"]);
   const chips = [...html.matchAll(/data-act="chip" data-text="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(chips, ["Summarize this tab","Fact-check this page","Compare tabs","Explain like I'm new"]);
 });
@@ -491,6 +491,7 @@ test("efficacy+FIXED D10: Save page text measures, reports stripped lines, texta
 test("efficacy+FIXED D11: approval inputs cleared, empty/duplicate refused, approve labelled record-only", async () => {
   const b = await boot();
   b.els["approval-action"].value = "  download file  ";
+  b.els["approval-plan"].value = "plan: fetch to /work, undo by deleting copy"; // hour-27 sensitive gate
   b.els["approval-detail"].value = " report.pdf ";
   b.els["request-approval"].click();
   assert.equal(b.state().approvals[0].status, "pending");
@@ -507,6 +508,7 @@ test("efficacy+FIXED D11: approval inputs cleared, empty/duplicate refused, appr
     "FIXED: empty request refused visibly, not silently defaulted/ignored");
   // Identical still-pending request refused at core, whatever the caller.
   b.els["approval-action"].value = "download file";
+  b.els["approval-plan"].value = "plan: fetch to /work, undo by deleting copy"; // hour-27 sensitive gate
   b.els["approval-detail"].value = "report.pdf";
   b.els["request-approval"].click();
   assert.equal(b.state().approvals.length, 1, "FIXED: identical pending request not duplicated");
@@ -519,10 +521,11 @@ test("efficacy+FIXED D11: approval inputs cleared, empty/duplicate refused, appr
   assert.ok(ev && ev.category === "approval" && /executed=false/.test(ev.evidence),
     "FIXED: audit evidence records executed=false");
   assert.deepEqual(Object.keys(b.state().approvals[0]).sort(),
-    ["action","brokerExpiresAt","brokerTaskId","decidedAt","detail","envelopeOk","id","requestedAt","status"],
-    "honest: only Broker summary persisted, token itself in-memory, no execution record");
+    ["action","brokerExpiresAt","brokerTaskId","decidedAt","detail","envelopeOk","id","plan","requestedAt","status"],
+    "honest: only Broker summary + hour-27 plan persisted, token itself in-memory, no execution record");
   // After a decision the same request may be made again; deny path works.
   b.els["approval-action"].value = "download file";
+  b.els["approval-plan"].value = "plan: fetch to /work, undo by deleting copy"; // hour-27 sensitive gate
   b.els["approval-detail"].value = "report.pdf";
   b.els["request-approval"].click();
   assert.equal(b.state().approvals.length, 2, "re-request after decision allowed");
@@ -804,6 +807,7 @@ test("FIXED D18: approve wires Broker+envelope, token in-memory only, executes n
     assert.ok(app.includes(fn), `${fn} reachable from UI approve path`);
   const b = await boot();
   b.els["approval-action"].value = "download file";
+  b.els["approval-plan"].value = "plan: fetch to /work, undo by deleting copy"; // hour-27 sensitive gate
   b.els["approval-detail"].value = "report.pdf";
   b.els["request-approval"].click();
   assert.match(b.els.approvals.innerHTML, /Broker token/i, "pending card names Broker outcome");
@@ -845,6 +849,7 @@ test("FIXED D19: Enter works in vault/approval/log inputs; iframe no-referrer + 
   assert.match(b.els["vault-results"].innerHTML, /fileonlyneedleXYZ/, "vault Enter searches");
   // Approval: Enter in BOTH action and detail submits like the button.
   b.els["approval-action"].value = "download file";
+  b.els["approval-plan"].value = "plan: fetch to /work, undo by deleting copy"; // hour-27 sensitive gate
   b.els["approval-detail"].value = "via action Enter";
   b.key("approval-action", "Enter");
   assert.equal(b.state().approvals.length, 1, "approval-action Enter submits");
@@ -1075,4 +1080,45 @@ test("hour-26 audit verify UI: verify-only, relation honest, refusals", async ()
   assert.match(b.els["audit-verify-note"].textContent, /verified.*2 entries/i);
   assert.match(b.els["audit-verify-note"].textContent, /archived anchor/i);
   assert.equal(b.state().audit.length, 1, "verify never restores/merges");
+});
+
+// hour-27: sensitive-action plan UI — a sensitive request (download/
+// upload/delete/send/buy/sign-in/fill-form) must carry a written plan
+// before it can enter the queue; the card shows SENSITIVE + plan and
+// states the web shell will not execute it. Plan text never enters
+// the audit log. Non-sensitive requests need no plan.
+test("hour-27 sensitive-action plan: required, shown, not executed, no audit leak", async () => {
+  const b = await boot();
+  assert.ok(b.els["approval-plan"], "plan textarea exists");
+  b.els["approval-action"].value = "download file";
+  b.els["approval-detail"].value = "report.pdf";
+  b.els["request-approval"].click();
+  assert.equal(b.state()?.approvals.length ?? 0, 0, "sensitive without plan refused");
+  assert.match(b.els.status.textContent, /requires a plan/i);
+  b.els["approval-plan"].value = "Fetch report.pdf to /work, verify hash, undo by deleting the copy. PLANSECRET";
+  b.els["request-approval"].click();
+  assert.equal(b.state().approvals.length, 1);
+  assert.equal(b.state().approvals[0].plan.includes("PLANSECRET"), true, "plan stored");
+  assert.match(b.els.approvals.innerHTML, /SENSITIVE/);
+  assert.match(b.els.approvals.innerHTML, /Plan:/);
+  assert.match(b.els.approvals.innerHTML, /will not execute/i);
+  assert.equal(JSON.stringify(b.state().audit).includes("PLANSECRET"), false,
+    "plan text never in audit log");
+  // Reload: plan + badge survive persistence.
+  const b2 = await boot({ storage: b.storage });
+  assert.match(b2.els.approvals.innerHTML, /SENSITIVE/);
+  assert.match(b2.els.approvals.innerHTML, /PLANSECRET/);
+  // Non-sensitive needs no plan; word-boundary: "sender" is not "send".
+  b2.els["approval-action"].value = "sender analysis";
+  b2.els["approval-detail"].value = "";
+  b2.els["approval-plan"].value = "";
+  b2.els["request-approval"].click();
+  assert.equal(b2.state().approvals.length, 2, "non-sensitive without plan accepted");
+  // Core gate holds for direct dispatch, every sensitive kind.
+  for (const kind of ["fill-form", "buy", "sign-in", "send", "delete", "download", "upload"]) {
+    const s = shellReduce(createShellState(1000),
+      { type: "REQUEST_APPROVAL", action: kind, detail: "x", now: 1000 });
+    assert.equal(s.approvals.length, 0, `${kind} without plan refused at core`);
+    assert.match(s.lastError, /requires a plan/i);
+  }
 });

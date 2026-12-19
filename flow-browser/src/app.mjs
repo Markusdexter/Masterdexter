@@ -1,4 +1,4 @@
-import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, verifyAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS } from "./core.mjs";
+import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, verifyAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS, classifySensitiveAction } from "./core.mjs";
 import { createActorLease, requestApproval, decideApproval, executeAction, revokeLease } from "./actor.mjs";
 
 const KEY = "flow-browser-state-v1";
@@ -205,7 +205,9 @@ function render() {
     ? state.messages.filter(m=>m.tabId===state.activeTabId).map(m => `<div class="msg ${m.role}"><b>${m.role === "user" ? "You" : "Local"}</b><p>${esc(m.text)}</p></div>`).join("")
     : `<p class="muted">No messages yet. No AI model connected; local measured analysis only.</p>`;
   $("approvals").innerHTML = state.approvals.length
-    ? state.approvals.map(ap => `<div class="card"><b>${esc(ap.action)}</b> — ${esc(ap.status)}<p>${esc(ap.detail)}</p>
+    ? state.approvals.map(ap => { const sens = classifySensitiveAction(ap.action); return `<div class="card"><b>${esc(ap.action)}</b> — ${esc(ap.status)}${sens ? ` — <b>SENSITIVE (${esc(sens)})</b>` : ""}<p>${esc(ap.detail)}</p>
+        ${sens ? `<p><b>Plan:</b> ${ap.plan ? esc(ap.plan) : "no plan recorded (legacy request) — deny and re-request with a plan"}</p>
+        <p class="muted">Sensitive action: this web shell will not execute it. Approving only issues a network-none Broker token; Run is one bounded local analysis, never the sensitive action itself.</p>` : ap.plan ? `<p><b>Plan:</b> ${esc(ap.plan)}</p>` : ""}
         <p class="muted">${ap.status === "pending"
           ? "Approving validates a Task Envelope and issues a Broker token (in-memory only, 10 min, network none); approving alone executes nothing — Run is a separate click."
           : ap.actorResult
@@ -219,7 +221,7 @@ function render() {
         ${ap.status === "pending" ? `<button data-act="approve" data-id="${ap.id}">Approve (issue Broker token)</button>
         <button data-act="deny" data-id="${ap.id}">Deny</button>`
         : ap.status === "approved" && !ap.actorResult && liveTokens.get(ap.id)?.expiresAt > Date.now()
-          ? `<button data-act="run-actor" data-id="${ap.id}">Run Actor task once (local measured analysis, network none)</button>` : ""}</div>`).join("")
+          ? `<button data-act="run-actor" data-id="${ap.id}">Run Actor task once (local measured analysis, network none)</button>` : ""}</div>`; }).join("")
     : `<p class="muted">Approval queue empty. Real requests only.</p>`;
   const vault = vaultQuery === null ? null : vaultSearch(vaultQuery);
   $("vault-results").innerHTML = vault === null ? `<p class="muted">Search real local records: messages, audit, approvals, build log.</p>`
@@ -297,7 +299,7 @@ $("send").onclick = () => { dispatch({ type: "SEND_CHAT", text: $("chat-input").
 $("chat-input").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
 $("save-page-text").onclick = () => { forcePageTextSync = true;
   dispatch({ type: "SET_PAGE_TEXT", tabId: state.activeTabId, text: $("page-text").value }); };
-$("request-approval").onclick = () => { dispatch({ type: "REQUEST_APPROVAL", action: $("approval-action").value, detail: $("approval-detail").value }); if (!state.lastError) { $("approval-action").value=""; $("approval-detail").value=""; } };
+$("request-approval").onclick = () => { dispatch({ type: "REQUEST_APPROVAL", action: $("approval-action").value, detail: $("approval-detail").value, plan: $("approval-plan").value }); if (!state.lastError) { $("approval-action").value=""; $("approval-detail").value=""; $("approval-plan").value=""; } };
 $("vault-btn").onclick = () => { vaultQuery = $("vault-input").value; render(); };
 $("append-log").onclick = () => { dispatch({ type: "APPEND_BUILD_LOG", entry: { changed: $("log-changed").value } }); if (!state.lastError) $("log-changed").value = ""; };
 $("dismiss-onboarding").onclick = () => dispatch({ type: "DISMISS_ONBOARDING" }); // D7

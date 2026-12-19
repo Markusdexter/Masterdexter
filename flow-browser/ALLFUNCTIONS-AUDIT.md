@@ -191,3 +191,16 @@ current / archived anchor / standalone-not-merged), empty/oversize
 (>8M chars, refused before parse)/tampered/garbage refused with
 reason. Verify-only: no dispatch, no audit entry, no merge/restore,
 state byte-identical (pinned). Pinned by hour-26 test. WARN stays.
+
+## hour-27 sensitive-action plan UI (2026-12-19 01:00 CET)
+Plan textarea in approval queue. classifySensitiveAction (core, word-
+boundary heuristic; SENSITIVE_ACTION_KINDS single source, Actor imports
+it) gates REQUEST_APPROVAL at core: sensitive kinds (fill-form/buy/
+sign-in/send/delete/download/upload + login/purchase/fill form
+variants) without a written plan are refused, no mutation. Card shows
+SENSITIVE (kind) + Plan + "will not execute in this web shell" warning;
+legacy sensitive records without plan reload and render deny-and-
+re-request warning. Plan text never enters audit (kind+planChars only,
+pinned with secret marker). Heuristic is not the security gate — Actor
+lease kind+plan+fingerprint+Broker remains that. Pinned by hour-27
+test. WARN stays.

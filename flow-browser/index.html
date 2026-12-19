@@ -72,7 +72,10 @@
     <h3>Agent Console — Approval Queue (approve issues Broker token; Run executes one bounded local Actor task)</h3>
     <div id="approvals"></div>
     <div class="row"><input id="approval-action" placeholder="Action, e.g. download file"></div>
-    <div class="row"><input id="approval-detail" placeholder="Detail"><button id="request-approval">Request approval</button></div>
+    <div class="row"><input id="approval-detail" placeholder="Detail"></div>
+    <textarea id="approval-plan" rows="3" placeholder="Plan — required for sensitive actions (download/upload/delete/send/buy/sign-in/fill-form): what, where, and how to undo"></textarea>
+    <div class="row"><button id="request-approval">Request approval</button></div>
+    <p class="muted">Sensitive requests without a plan are refused. Approving never executes a sensitive action in this web shell — Run is one bounded local analysis only.</p>
     <h3>Vault Search — real local records</h3>
     <div class="row"><input id="vault-input" placeholder="Search messages, audit, approvals, build log"><button id="vault-btn">Search</button></div>
     <div id="vault-results"></div>

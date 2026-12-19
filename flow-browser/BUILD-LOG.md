@@ -828,3 +828,41 @@ status: WARN
   secret grep clean, no main without per-action approval).
 - Next hour-27: push read-back; then sensitive-action plan UI.
 status: WARN
+
+## hour-27 sensitive-action plan UI — claimed 2026-12-19 01:00 CET
+Files: src/core.mjs, src/actor.mjs, src/app.mjs, index.html,
+tests/allfunctions.test.mjs, tests/core.test.mjs, README.md,
+ALLFUNCTIONS-AUDIT.md. HARD: sensitive request without written plan
+never enters queue (core gate, every caller); plan shown before
+approve; approving/Run never executes the sensitive action in web
+shell, labelled; plan text never in audit; legacy state reloads;
+branch-only batch push after, no main without per-action; WARN stays.
+status: WARN
+- Baseline measured: 162 pass/0 fail. rustc/cargo/ollama/llama-cli absent.
+- RED first: hour-27 test failed (no plan textarea).
+- Fix: SENSITIVE_ACTION_KINDS + classifySensitiveAction in core
+  (word-boundary heuristic, Actor imports the list — single source);
+  REQUEST_APPROVAL refuses sensitive-without-plan, stores plan
+  (cap 2000), duplicate check includes plan, audit evidence carries
+  sensitive=kind + planChars only; deserialize shape-checks plan,
+  legacy no-plan records still load; UI plan textarea, SENSITIVE
+  badge + Plan + will-not-execute warning on card.
+- GREEN: hour-27 1/1 (refusal, badge/plan/warning, reload, audit
+  secret-marker absent, sender≠send, all 7 kinds core-refused);
+  inventory + key-set pins updated deliberately; old download
+  fixtures given plans; full suite 163 pass/0 fail, run twice.
+  Adversarial probe: login/purchase/fill-form variants classified,
+  downloadable/sender not, oversize plan refused, forged/oversize
+  persisted plan refused, legacy sensitive reload ok.
+- Residual: classification is a heuristic over free text (euphemisms
+  evade the label; Actor lease remains the real gate); sensitive
+  actions still cannot execute anywhere (no Rust Broker/FS/network
+  path) — plan is recorded for that future gate, labelled as such.
+  Tauri/Rust + local AI absent (measured), Windows WebView2 = Manager
+  PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, main 89c13e08 to re-verify, stage sync +
+  secret grep first, no main without per-action approval).
+- Next hour-28: push read-back; then file-picker audit import or
+  vault/history export by queue.
+status: WARN
