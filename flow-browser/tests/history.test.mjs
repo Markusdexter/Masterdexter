@@ -224,3 +224,53 @@ test("no cloud/network surface in module source", () => {
   for (const needle of ["fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "http.request", "https.request"])
     assert.ok(!src.includes(needle), `network surface: ${needle}`);
 });
+
+// hour-45: bookmarks export — pure, re-redacted, digest-verified.
+test("hour-45 bookmarks export: pure, redacted, tamper/forgery refused", async () => {
+  const { buildBookmarksExport, verifyBookmarksExport } =
+    await import("../src/history.mjs");
+  assert.equal(typeof buildBookmarksExport, "function");
+  let s = fresh();
+  s = addBookmark(s, { url: "https://user:pw@example.com/a?token=SEKRET&page=2#frag",
+    title: "Example", now: NOW }).state;
+  s = addBookmark(s, { url: "https://news.example.org/",
+    title: "https://user:pw@news.example.org/?token=SEKRET2", now: NOW + 1 }).state;
+  s = addVaultRecord(s, { kind: "note", title: "n", text: "VAULTSECRET", now: NOW }).state;
+  const before = JSON.stringify(s);
+  const r = buildBookmarksExport(s, NOW + 2);
+  assert.equal(r.ok, true); assert.equal(r.entries, 2);
+  assert.equal(r.redactedUrls, 1);
+  assert.equal(JSON.stringify(s), before, "pure: state unchanged");
+  for (const leak of ["SEKRET", "pw@", "token=", "#frag", "VAULTSECRET"])
+    assert.ok(!r.text.includes(leak), `leak: ${leak}`);
+  assert.ok(r.text.includes("page=2"), "ordinary param preserved");
+  const v = verifyBookmarksExport(r.text);
+  assert.equal(v.ok, true); assert.equal(v.entries, 2); assert.equal(v.digest, r.digest);
+  // empty = honest 0, never canned
+  const empty = buildBookmarksExport(fresh(), NOW);
+  assert.equal(empty.ok, true); assert.equal(empty.entries, 0);
+  assert.equal(verifyBookmarksExport(empty.text).ok, true);
+  // invalid state refused
+  assert.equal(buildBookmarksExport({ ...s, cloudEnabled: true }, NOW).ok, false);
+  assert.equal(buildBookmarksExport(s, NaN).ok, false);
+  assert.equal(buildBookmarksExport(null, NOW).ok, false);
+  const dup = { ...s, bookmarks: [s.bookmarks[0], s.bookmarks[0]] };
+  assert.equal(buildBookmarksExport(dup, NOW).ok, false);
+  // tamper + forgery with recomputed digest refused
+  const { sha256Hex } = await import("../src/core.mjs");
+  const body = JSON.parse(r.text);
+  const forge = mutate => { const b = JSON.parse(r.text); mutate(b);
+    b.digest = sha256Hex(JSON.stringify({ records: b.records, redactedUrls: b.redactedUrls }));
+    return JSON.stringify(b); };
+  assert.equal(verifyBookmarksExport(r.text.replace("example.com", "evil.com")).ok, false, "tamper");
+  assert.equal(verifyBookmarksExport(forge(b => {
+    b.records[0].url = "https://example.com/a?token=SEKRET&page=2";
+    b.records[0].id = `b-${sha256Hex(b.records[0].url).slice(0, 16)}`; })).ok, false, "secret url");
+  assert.equal(verifyBookmarksExport(forge(b => { b.records[0].note = "x"; })).ok, false, "extra field");
+  assert.equal(verifyBookmarksExport(forge(b => { b.records.push(b.records[0]); b.entries = 3; })).ok, false, "dup");
+  assert.equal(verifyBookmarksExport(forge(b => { b.entries = 99; })).ok, false, "entries lie");
+  assert.equal(verifyBookmarksExport(forge(b => { b.records[0].title = "https://x.example/?token=y"; })).ok, false, "url title");
+  assert.equal(verifyBookmarksExport("not json").ok, false);
+  assert.equal(verifyBookmarksExport(null).ok, false);
+  assert.equal(body.format, "flow-browser-bookmarks-export");
+});

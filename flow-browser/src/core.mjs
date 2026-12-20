@@ -522,3 +522,71 @@ export function deserializeState(json) {
       counters: { tab: st.counters.tab, msg: st.counters.msg, approval: st.counters.approval } } };
   } catch { return { ok: false, error: "state unreadable, refusing to load" }; }
 }
+
+// hour-31: history export — user-initiated, pure (no dispatch/audit/
+// mutation, so exporting cannot stale anything). Only tab history is
+// exported: page text, messages, approvals and audit are never
+// included. Every URL is re-redacted at export (userinfo + sensitive
+// params stripped, non-http(s) -> about:blank) so legacy/forged
+// in-memory state cannot leak secrets into the file. Full URLs are
+// exported, which includes search-query URLs (q=...) — labelled in
+// the UI, since history without queries would be silently incomplete.
+// Digest makes tamper/truncation detectable; verify also refuses any
+// URL that is not already redacted, even with a recomputed digest.
+// Honest limit: digest is tamper-evidence, not a signature.
+export function buildHistoryExport(state, now) {
+  if (!state || typeof state !== "object" || !Array.isArray(state.tabs)
+      || state.tabs.length < 1 || state.tabs.length > SHELL_CAPS.tabs)
+    return { ok: false, reason: "shell state invalid, refusing export" };
+  if (!Number.isFinite(now)) return { ok: false, reason: "export timestamp must be finite" };
+  const tabs = [];
+  for (const t of state.tabs) {
+    if (!t || typeof t !== "object" || !Array.isArray(t.history)
+        || t.history.length < 1 || t.history.length > SHELL_CAPS.history
+        || !t.history.every(h => typeof h === "string" && h.length <= SHELL_CAPS.urlChars)
+        || !Number.isInteger(t.historyIndex)
+        || t.historyIndex < 0 || t.historyIndex >= t.history.length
+        || typeof t.title !== "string" || t.title.length > SHELL_CAPS.titleChars
+        || !Number.isFinite(t.createdAt))
+      return { ok: false, reason: "tab history shape invalid, refusing export" };
+    const history = t.history.map(h => redactUrlSecrets(h) ?? "about:blank");
+    tabs.push({ title: t.title.includes("://")
+        ? (history[t.historyIndex] === "about:blank" ? "New tab"
+           : new URL(history[t.historyIndex]).hostname) : t.title,
+      createdAt: t.createdAt, historyIndex: t.historyIndex, history });
+  }
+  const entries = tabs.reduce((n, t) => n + t.history.length, 0);
+  const body = { format: "flow-browser-history-export", version: 1,
+    exportedAt: now, entries, digest: sha256Hex(JSON.stringify(tabs)), tabs };
+  return { ok: true, entries, digest: body.digest,
+    text: JSON.stringify(body, null, 2) };
+}
+export function verifyHistoryExport(text) {
+  let body;
+  try { body = JSON.parse(text); } catch { return { ok: false, reason: "export is not JSON" }; }
+  if (!body || body.format !== "flow-browser-history-export" || body.version !== 1
+      || !Number.isInteger(body.entries) || typeof body.digest !== "string"
+      || !Array.isArray(body.tabs) || body.tabs.length < 1
+      || body.tabs.length > SHELL_CAPS.tabs)
+    return { ok: false, reason: "export shape malformed" };
+  let entries = 0;
+  for (const t of body.tabs) {
+    if (!t || typeof t !== "object" || !Array.isArray(t.history)
+        || t.history.length < 1 || t.history.length > SHELL_CAPS.history
+        || !Number.isInteger(t.historyIndex)
+        || t.historyIndex < 0 || t.historyIndex >= t.history.length
+        || typeof t.title !== "string" || t.title.length > SHELL_CAPS.titleChars
+        || !Number.isFinite(t.createdAt))
+      return { ok: false, reason: "tab history shape malformed" };
+    for (const h of t.history)
+      if (typeof h !== "string" || h.length > SHELL_CAPS.urlChars
+          || redactUrlSecrets(h) !== h)
+        return { ok: false, reason: "history URL not redacted (secret or scheme leak)" };
+    entries += t.history.length;
+  }
+  if (entries !== body.entries)
+    return { ok: false, reason: `entries ${entries} != expected ${body.entries} (truncated or extended)` };
+  if (sha256Hex(JSON.stringify(body.tabs)) !== body.digest)
+    return { ok: false, reason: "export digest mismatch (tampered)" };
+  return { ok: true, entries: body.entries, tabs: body.tabs.length, digest: body.digest };
+}

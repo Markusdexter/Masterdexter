@@ -75,3 +75,49 @@ test("vault cap: audit/approval evidence never silently evicted", () => {
   t = addVaultRecord(t, { kind: "note", text: "newer", now: NOW + 2 }).state;
   assert.deepEqual(t.vault.map(v => v.kind), ["audit", "note"]);
 });
+
+// hour-39: vault export is redacted metadata only. Record text/title
+// must never reach the file; verify refuses them even with a
+// recomputed digest (a forged "export" cannot smuggle content).
+test("hour-39 vault export: metadata only, pure, tamper/forgery refused", async () => {
+  const { buildVaultExport, verifyVaultExport } = await import("../src/vault.mjs");
+  let s = createRecordsState();
+  s = addVaultRecord(s, { kind: "note", title: "TITLEMARKER", text: "TEXTMARKER secret fft", now: NOW }).state;
+  s = addVaultRecord(s, { kind: "audit", title: "A", text: "approval granted", now: NOW + 1 }).state;
+  const before = JSON.stringify(s);
+  const r = buildVaultExport(s, NOW + 2);
+  assert.equal(r.ok, true); assert.equal(r.entries, 2);
+  assert.ok(!r.text.includes("TEXTMARKER") && !r.text.includes("TITLEMARKER")
+    && !r.text.includes("secret"), "text/title never exported");
+  const body = JSON.parse(r.text);
+  assert.equal(body.format, "flow-browser-vault-export"); assert.equal(body.redacted, true);
+  assert.deepEqual(Object.keys(body.records[0]).sort(),
+    ["createdAt", "id", "kind", "textChars", "titleChars"]);
+  assert.equal(body.records[0].textChars, "TEXTMARKER secret fft".length);
+  assert.equal(body.counts.note, 1); assert.equal(body.counts.audit, 1);
+  assert.equal(JSON.stringify(s), before, "export mutates nothing");
+  const v = verifyVaultExport(r.text);
+  assert.equal(v.ok, true); assert.equal(v.entries, 2); assert.equal(v.digest, r.digest);
+  // Empty vault exports honestly as zero entries, never canned.
+  const empty = buildVaultExport(createRecordsState(), NOW);
+  assert.equal(empty.ok, true); assert.equal(empty.entries, 0);
+  assert.equal(verifyVaultExport(empty.text).ok, true);
+  // Tamper + forgery with recomputed digest both refused.
+  assert.equal(verifyVaultExport(r.text.replace('"note"', '"build"')).ok, false);
+  const forged = JSON.parse(r.text);
+  forged.records[0].text = "TEXTMARKER";
+  forged.digest = sha256Hex(JSON.stringify(forged.records));
+  assert.equal(verifyVaultExport(JSON.stringify(forged)).ok, false, "text field refused");
+  const dup = JSON.parse(r.text);
+  dup.records[1].id = dup.records[0].id;
+  dup.digest = sha256Hex(JSON.stringify(dup.records));
+  assert.equal(verifyVaultExport(JSON.stringify(dup)).ok, false, "duplicate id refused");
+  assert.equal(verifyVaultExport("not json").ok, false);
+  assert.equal(verifyVaultExport("null").ok, false);
+  // Invalid inputs refused, never crash/invent.
+  assert.equal(buildVaultExport(null, NOW).ok, false);
+  assert.equal(buildVaultExport(s, NaN).ok, false);
+  assert.equal(buildVaultExport({ ...s, cloudEnabled: true }, NOW).ok, false);
+  const badKind = { ...s, vault: [{ ...s.vault[0], kind: "password" }] };
+  assert.equal(buildVaultExport(badKind, NOW).ok, false);
+});

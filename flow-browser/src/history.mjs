@@ -5,6 +5,7 @@
 // all. Search returns real records only; empty store = empty result.
 // Interim store until Rust/SQLite lands; same record shape either way.
 import { sha256Hex, sanitizePageText } from "./core.mjs";
+import { redactUrlSecrets } from "./urlpolicy.mjs";
 
 export const RECORDS_VERSION = 1;
 export const DEFAULT_CAPS = Object.freeze({ history: 5000, bookmarks: 2000, vault: 2000 });
@@ -218,4 +219,76 @@ export function deserializeRecords(json) {
     }
   }
   return { ok: true, state: s };
+}
+
+// hour-45: bookmarks export — user-curated, so url+title ARE the export,
+// but every URL is re-redacted first (userinfo, sensitive params and
+// fragment stripped via redactUrlSecrets + canonicalUrl) so a legacy or
+// forged in-memory record cannot leak secrets into the file; the count
+// of URLs changed by redaction is disclosed and covered by the digest,
+// never silent. URL-like titles collapse to the hostname (same rule as
+// history export). Pure: no mutation/dispatch/audit; history and vault
+// records are never included. Digest is tamper-evidence, not a
+// signature; verify also refuses secret-bearing/non-canonical URLs,
+// URL-like titles, extra fields and duplicate id/url even with a
+// recomputed digest. Record id is recomputed from the exported
+// (redacted) URL so it never fingerprints the secret-bearing original.
+const MAX_BOOKMARKS_EXPORT = 100_000;
+const bookmarksDigest = (records, redactedUrls) =>
+  sha256Hex(JSON.stringify({ records, redactedUrls }));
+export function buildBookmarksExport(state, now) {
+  if (!state || typeof state !== "object" || !Array.isArray(state.bookmarks)
+      || state.bookmarks.length > MAX_BOOKMARKS_EXPORT
+      || state.cloudEnabled !== false
+      || !state.bookmarks.every(r => validRecord("bookmarks", r)))
+    return { ok: false, reason: "bookmarks state invalid, refusing export" };
+  if (!validNow(now)) return { ok: false, reason: "export timestamp must be finite" };
+  if (new Set(state.bookmarks.map(r => r.id)).size !== state.bookmarks.length)
+    return { ok: false, reason: "duplicate bookmark id, refusing export" };
+  let redactedUrls = 0;
+  const records = [];
+  for (const r of state.bookmarks) {
+    const url = canonicalUrl(redactUrlSecrets(r.url) ?? "");
+    if (!url) return { ok: false, reason: "bookmark url invalid, refusing export" };
+    if (url !== r.url) redactedUrls++;
+    records.push({ id: `b-${sha256Hex(url).slice(0, 16)}`, url,
+      title: r.title.includes("://") ? new URL(url).hostname : r.title,
+      createdAt: r.createdAt });
+  }
+  if (new Set(records.map(r => r.url)).size !== records.length)
+    return { ok: false, reason: "bookmarks collide after redaction, refusing export" };
+  const body = { format: "flow-browser-bookmarks-export", version: 1,
+    exportedAt: now, entries: records.length, redactedUrls,
+    digest: bookmarksDigest(records, redactedUrls), records };
+  return { ok: true, entries: records.length, redactedUrls,
+    digest: body.digest, text: JSON.stringify(body, null, 2) };
+}
+export function verifyBookmarksExport(text) {
+  let body;
+  try { body = JSON.parse(text); } catch { return { ok: false, reason: "export is not JSON" }; }
+  if (!body || typeof body !== "object" || Array.isArray(body)
+      || body.format !== "flow-browser-bookmarks-export" || body.version !== 1
+      || !validNow(body.exportedAt)
+      || !Number.isInteger(body.entries) || body.entries < 0
+      || !Number.isInteger(body.redactedUrls)
+      || body.redactedUrls < 0 || body.redactedUrls > body.entries
+      || typeof body.digest !== "string" || !Array.isArray(body.records)
+      || body.records.length > MAX_BOOKMARKS_EXPORT
+      || Object.keys(body).sort().join(",") !==
+        "digest,entries,exportedAt,format,records,redactedUrls,version")
+    return { ok: false, reason: "export shape malformed" };
+  const ids = new Set(), urls = new Set();
+  for (const r of body.records) {
+    if (!validRecord("bookmarks", r) || r.title.includes("://")
+        || redactUrlSecrets(r.url) !== r.url
+        || ids.has(r.id) || urls.has(r.url))
+      return { ok: false, reason: "bookmark record malformed (secret/non-canonical url, url-like title, extra field, or duplicate)" };
+    ids.add(r.id); urls.add(r.url);
+  }
+  if (body.records.length !== body.entries)
+    return { ok: false, reason: `entries ${body.records.length} != expected ${body.entries} (truncated or extended)` };
+  if (bookmarksDigest(body.records, body.redactedUrls) !== body.digest)
+    return { ok: false, reason: "export digest mismatch (tampered)" };
+  return { ok: true, entries: body.entries,
+    redactedUrls: body.redactedUrls, digest: body.digest };
 }

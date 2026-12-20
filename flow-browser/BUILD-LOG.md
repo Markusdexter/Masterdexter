@@ -866,3 +866,294 @@ status: WARN
 - Next hour-28: push read-back; then file-picker audit import or
   vault/history export by queue.
 status: WARN
+
+## hour-28 audit file-picker verify — claimed 2026-12-19 02:00 CET
+Files: index.html, src/app.mjs, tests/allfunctions.test.mjs, README.md,
+ALLFUNCTIONS-AUDIT.md. HARD: verify-only (never merge/restore/dispatch/
+audit); oversize refused by file.size before any read; exactly one
+file; read errors refused with reason; branch-only batch push after,
+no main without per-action; WARN stays.
+status: WARN
+- Baseline measured: 163 pass/0 fail. rustc/cargo/ollama/llama-cli absent.
+- RED first: hour-28 test failed (no file picker).
+- Fix: #audit-file picker + shared verifyAuditText (paste/file one
+  path); size-before-read, one-file, empty/tampered/read-error
+  refusals, filename via textContent, input reset for re-pick;
+  non-string read result refused, missing filename labelled.
+- GREEN: hour-28 1/1 (verified+relation+filename, oversize text()
+  never called, tampered/empty/multiple/read-error/no-file refused,
+  state byte-identical); inventory pin updated deliberately.
+- Residual: verify proves internal consistency, not exporter identity
+  (unsigned until Rust Broker); accept filter is a hint, content is
+  what is checked. Tauri/Rust + local AI absent (measured), Windows
+  WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, main 89c13e08 to re-verify, stage sync +
+  secret grep first, no main without per-action approval).
+- Next hour-29: push read-back; then vault/history export by queue.
+status: WARN
+
+## hour-31 history export — claimed 2026-12-19 05:00 CET
+Files: src/core.mjs, src/app.mjs, index.html, tests/allfunctions.test.mjs,
+README.md, ALLFUNCTIONS-AUDIT.md. HARD: export pure (no dispatch/audit/
+mutation); URLs re-redacted at export (userinfo + sensitive params never
+in file even from legacy/forged in-memory state); page text, messages,
+approvals, audit never included; search-query URLs labelled as included;
+digest self-verifying, tamper refused; branch-only batch push after
+(incl. hour-28 blocked batch), no main without per-action; WARN stays.
+Note: hours 29-30 (03:00/04:00) left no log entry; baseline re-measured
+164/164 at hour-31 start, tree unchanged since hour-28 (01:02 mtimes).
+status: WARN
+
+- Baseline measured: 164 pass/0 fail. rustc/cargo/ollama/llama-cli absent.
+- RED first: hour-31 test failed (buildHistoryExport missing).
+- Fix: buildHistoryExport/verifyHistoryExport in core (pure, tab
+  history only, re-redact every URL at export, digest; verify refuses
+  non-redacted URLs even with recomputed digest); UI button + download
+  with textarea fallback, search-query inclusion labelled.
+- GREEN: hour-31 1/1 (known URLs, token/page-text/chat markers absent,
+  state byte-identical, forged userinfo/api_key/file:// re-redacted);
+  full suite 165 pass/0 fail, run twice identical. Adversarial probe:
+  token-forge with recomputed digest refused, truncation refused,
+  array/null refused, genuine verifies.
+- Residual: export file contains full URLs incl. search queries by
+  design (labelled, keep private); digest is tamper-evidence, not a
+  signature; no history import/restore (verify core only). Tauri/Rust
+  + local AI absent (measured), Windows WebView2 = Manager PC retest.
+  WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. hour-28 blocked batch, main
+  89c13e08 to re-verify, stage sync + secret grep first, no main
+  without per-action approval).
+- Next hour-32: push read-back; then vault-records export or history
+  import/verify UI by queue.
+status: WARN
+
+## hour-35 history verify UI — claimed 2026-12-19 09:00 CET
+Files: src/core.mjs, src/app.mjs, index.html, tests/allfunctions.test.mjs,
+README.md, ALLFUNCTIONS-AUDIT.md. HARD: verify-only (never import/
+restore/merge/dispatch/audit); paste+file one shared path; oversize
+refused before read/parse; relation to current tab history honest;
+branch-only batch push after (incl. hour-28/31 blocked), no main
+without per-action; WARN stays. Hours 32-34 left no log entry;
+baseline re-measured 165/165 at hour-35 start.
+status: WARN
+- Baseline measured: 165 pass/0 fail. rustc/cargo/ollama/llama-cli absent.
+- RED first: hour-35 test failed (no verify button).
+- Fix: history-import/verify-history/history-file/history-verify-note;
+  verifyHistoryText shared paste/file; wireVerifyFile shared with
+  audit picker (hour-28 unchanged green); core verify returns digest
+  for honest relation (matches current / verified standalone).
+- GREEN: hour-35 1/1 (paste+file verified+relation+filename, oversize
+  text() never called, tampered/garbage/empty/multiple/read-error/
+  no-file refused, state byte-identical, standalone after navigation
+  never restores); inventory pin updated deliberately.
+- Adversarial probe: secret URL + recomputed digest refused,
+  null/array/number refused, genuine verifies. Full suite 166/166 x2.
+- Residual: digest is tamper-evidence, not a signature (unsigned
+  until Rust Broker); accept filter is a hint, content is checked.
+  Tauri/Rust + local AI absent (measured), Windows WebView2 =
+  Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. hour-28/31 blocked batches, main
+  89c13e08 to re-verify, stage sync + secret grep first, no main
+  without per-action approval).
+- Next hour-36: push read-back; then vault-records export (redacted
+  metadata only) by queue.
+status: WARN
+
+## hour-39 vault metadata export — claimed 2026-12-19 13:00 CET
+Files: src/vault.mjs, tests/vault.test.mjs, README.md,
+ALLFUNCTIONS-AUDIT.md. HARD: redacted metadata ONLY (id/kind/createdAt/
+titleChars/textChars; record text and title never in file); pure (no
+mutation); invalid/cloud-on/duplicate-id state refused; digest
+self-verifying; verify refuses text/title/extra fields even with
+recomputed digest; branch-only batch push after (incl. blocked
+hours28/31/35), no main without per-action; WARN stays. Hours 36-38
+left no log entry; baseline re-measured 166/166 at hour-39 start.
+status: WARN
+- Baseline measured: 166 pass/0 fail. rustc/cargo/ollama/llama-cli absent.
+- RED first: hour-39 test failed (buildVaultExport missing).
+- Fix: buildVaultExport/verifyVaultExport in src/vault.mjs, redacted
+  metadata only, exact-key verify, kind counts, digest.
+- GREEN: hour-39 1/1; adversarial probe title-field/bad-kind/oversize/
+  counts-lie/extra-field/truncated/array all refused, genuine verifies.
+  Full suite 167/167 x2.
+- Residual: core only, not UI-wired (shell has no vault store yet);
+  digest is tamper-evidence, not a signature. Tauri/Rust + local AI
+  absent (measured), Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. hours28/31/35 blocked batches,
+  main 89c13e08 to re-verify, stage sync + secret grep first, no main
+  without per-action approval).
+- Next hour-40: push read-back; then vault export verify UI or
+  bookmarks export by queue.
+status: WARN
+
+## hour-43 vault verify UI — claimed 2026-12-19 17:00 CET
+Files: src/app.mjs, index.html, tests/allfunctions.test.mjs,
+README.md, ALLFUNCTIONS-AUDIT.md. HARD: verify-only (never import/
+restore/merge/dispatch/audit); paste+file one shared wireVerifyFile
+path; oversize refused before read/parse; content-field forgery
+refused; honest standalone (shell has no vault store, no relation
+claim); branch-only batch push after (incl. blocked hours28/31/35/39),
+no main without per-action; WARN stays. Hours 40-42 left no log entry;
+baseline re-measured 167/167 at hour-43 start.
+status: WARN
+- Baseline measured: 167 pass/0 fail. rustc/cargo/ollama/llama-cli absent.
+- RED first: hour-43 test failed (no verify button).
+- Fix: vault-import/verify-vault/vault-file/vault-verify-note;
+  verifyVaultText shared paste/file via wireVerifyFile; honest
+  standalone, no live-vault relation claim.
+- GREEN: hour-43 1/1 (paste+file verified+filename, oversize text()
+  never called, tampered/forged/garbage/empty/multiple/read-error/
+  no-file refused, state byte-identical); inventory pin updated
+  deliberately. Adversarial probe: title-forge+recomputed digest,
+  null/array/truncated refused, genuine verifies. Full suite 168/168 x2.
+- Residual: digest is tamper-evidence, not a signature; shell still
+  has no vault store/export button. Tauri/Rust + local AI absent
+  (measured), Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. hours28/31/35/39 blocked batches,
+  main 89c13e08 to re-verify, stage sync + secret grep first, no main
+  without per-action approval).
+- Next hour-44: push read-back; then bookmarks export by queue.
+status: WARN
+
+## hour-45 bookmarks export — claimed 2026-12-19 19:00 CET
+Files: src/history.mjs, tests/history.test.mjs, README.md,
+ALLFUNCTIONS-AUDIT.md. HARD: pure export (no mutation/dispatch/audit);
+user-curated url+title exported ONLY re-redacted (userinfo/sensitive
+params/fragment stripped, URL-like title -> hostname, redacted count
+disclosed+digested); invalid/cloud-on/duplicate state refused; verify
+refuses secret-bearing/non-canonical URL, extra fields, dup id/url,
+entries/digest mismatch even with recomputed digest; branch-only batch
+push after (incl. blocked hours28/31/35/39/43), no main without
+per-action; WARN stays. Hours 44 left no log entry; baseline
+re-measured 168/168 at hour-45 start. rustc/cargo/ollama/llama-cli
+absent (measured).
+status: WARN
+- RED first: hour-45 test failed (buildBookmarksExport undefined).
+- Fix: buildBookmarksExport/verifyBookmarksExport in src/history.mjs.
+- GREEN: hour-45 1/1 (pure, secret/fragment/vault leak absent,
+  ordinary param kept, empty=0, cloud-on/dup refused, tamper +
+  secret-url/extra-field/dup/entries-lie/url-title forgery with
+  recomputed digest refused). Adversarial probe: collision after
+  redaction, userinfo/fragment/javascript:/redacted-lie/array/null/
+  truncated refused, genuine verifies. Full suite 169/169 x2.
+- Residual: core only, not UI-wired (shell has no bookmarks store);
+  digest is tamper-evidence, not a signature. Tauri/Rust + local AI
+  absent (measured), Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. hours28/31/35/39/43 blocked
+  batches, main 89c13e08 to re-verify, stage sync + secret grep
+  first, no main without per-action approval).
+- Next hour-46: push read-back; then bookmarks verify UI or records
+  export-all by queue.
+status: WARN
+
+## hour-47 bookmarks verify UI — claimed 2026-12-19 21:00 CET
+Files: src/app.mjs, index.html, tests/allfunctions.test.mjs,
+README.md, ALLFUNCTIONS-AUDIT.md. HARD: verify-only (never import/
+restore/merge/dispatch/audit); paste+file one shared wireVerifyFile
+path; oversize refused before read/parse; secret-url/extra-field
+forgery refused; honest standalone (shell has no bookmarks store,
+no relation claim, redactedUrls disclosed); branch-only batch push
+after (incl. blocked hours28/31/35/39/43/45), no main without
+per-action; WARN stays. Hour 46 left no log entry; baseline
+re-measured 169/169 at hour-47 start. rustc/cargo/ollama/llama-cli
+absent (measured).
+status: WARN
+- RED first: hour-47 test failed (no verify button).
+- Fix: bookmarks-import/verify-bookmarks/bookmarks-file/
+  bookmarks-verify-note; verifyBookmarksText shared paste/file via
+  wireVerifyFile; honest standalone, redactedUrls disclosed.
+- GREEN: hour-47 1/1 (paste+file verified+filename, oversize text()
+  never called, tampered/secret-url/extra-field/garbage/empty/
+  multiple/read-error/no-file refused, state byte-identical);
+  inventory pin updated deliberately. Adversarial probe: userinfo/
+  fragment/javascript:/dup/null/array/truncated/wrong-format with
+  recomputed digest refused, genuine verifies; redactedUrls lie with
+  recomputed digest verifies (exporter-asserted, disclosed as such).
+  Full suite 170/170 x2.
+- Residual: digest is tamper-evidence, not a signature; shell still
+  has no bookmarks store/export button. Tauri/Rust + local AI absent
+  (measured), Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. hours28/31/35/39/43/45 blocked
+  batches, main 89c13e08 to re-verify, stage sync + secret grep
+  first, no main without per-action approval).
+- Next hour-48: push read-back; then records export-all or vault/
+  bookmarks store wiring by queue.
+status: WARN
+
+## hour-49 records export-all — claimed 2026-12-19 23:00 CET
+Files: src/records.mjs (new), tests/records.test.mjs (new), README.md,
+ALLFUNCTIONS-AUDIT.md. HARD: pure all-or-nothing bundle (no mutation/
+dispatch/audit; any section refusing refuses whole, never silently
+partial); audit/history/bookmarks/vault-metadata sections each built
++ re-verified by own module (vault text/title, URL secrets query+
+fragment never in file); one exportedAt across bundle+sections (no
+mix-and-match); verify refuses missing/extra/stale sections, extra
+fields, entries lies, section forgery with recomputed digests,
+oversize; branch-only batch push after (incl. blocked
+hours28/31/35/39/43/45/47), no main without per-action; WARN stays.
+Hour 48 left no log entry; baseline re-measured 170/170 at hour-49
+start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-49 test failed (src/records.mjs missing); oracle
+  then caught fragment expectation error in the test itself (history
+  anchors are preserved by design, sensitive fragment params are
+  stripped) — test corrected in writing, code unchanged.
+- Fix: buildRecordsExport/verifyRecordsExport in src/records.mjs.
+- GREEN: hour-49 1/1 (pure, leak absent, empty=zeros, invalid refused
+  whole, tamper/missing/extra/entries-lie/secret-url/vault-content/
+  stale-section forgery with recomputed digests refused, oversize
+  refused). Adversarial probe: section-swap/negative-entries/string-
+  timestamp/null-section/truncated/array/wrong-format/audit-tamper
+  refused, genuine verifies. Full suite 171/171 x2.
+- Residual: core only, not UI-wired; digest is tamper-evidence, not a
+  signature. Tauri/Rust + local AI absent (measured), Windows
+  WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. hours28/31/35/39/43/45/47 blocked
+  batches, main 89c13e08 to re-verify, stage sync + secret grep
+  first, no main without per-action approval).
+- Next hour-50: push read-back; then records verify UI or vault/
+  bookmarks store wiring by queue.
+status: WARN
+
+## hour-53 records verify UI — claimed 2026-12-20 03:00 CET
+Files: src/app.mjs, index.html, tests/allfunctions.test.mjs,
+README.md, ALLFUNCTIONS-AUDIT.md. HARD: verify-only (never import/
+restore/merge/dispatch/audit); paste+file one shared wireVerifyFile
+path; bundle cap = MAX_RECORDS_EXPORT_CHARS (32M, core cap) refused
+before read/parse, other verifies keep 8M; section forgery/tamper
+refused by verifyRecordsExport; honest standalone (shell has no
+bookmarks/vault store, no relation claim, per-section entries
+disclosed); branch-only batch push after (incl. blocked
+hours28/31/35/39/43/45/47/49), no main without per-action; WARN
+stays. Hours 50-52 left no log entry; baseline re-measured 171/171
+at hour-53 start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-53 test failed (no verify button).
+- Fix: records-import/verify-records/records-file/records-verify-note;
+  verifyRecordsText shared paste/file via wireVerifyFile, now
+  maxBytes-parameterised (records = core 32M bundle cap refused
+  before read; other verifies keep 8M).
+- GREEN: hour-53 1/1 (paste+file verified+filename, per-section
+  entries disclosed, standalone, tamper/missing-section/entries-lie/
+  stale-instant forgery with recomputed digest, garbage/empty/
+  oversize, multiple/read-error/no-file refused, oversize text()
+  never called, state byte-identical, no leak into note); inventory
+  pin updated deliberately. Full suite 172/172 x2.
+- Residual: digest is tamper-evidence, not a signature; records
+  export still has no UI button (core only). Tauri/Rust + local AI
+  absent (measured), Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. hours28/31/35/39/43/45/47/49
+  blocked batches, main 89c13e08 to re-verify, stage sync + secret
+  grep first, no main without per-action approval).
+- Next hour-54: push read-back; then records export UI button or
+  vault/bookmarks store wiring by queue.
+status: WARN

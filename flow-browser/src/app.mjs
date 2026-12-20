@@ -1,4 +1,7 @@
-import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, verifyAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS, classifySensitiveAction } from "./core.mjs";
+import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, verifyAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS, classifySensitiveAction, buildHistoryExport, verifyHistoryExport } from "./core.mjs";
+import { verifyVaultExport } from "./vault.mjs";
+import { verifyBookmarksExport } from "./history.mjs";
+import { verifyRecordsExport, MAX_RECORDS_EXPORT_CHARS } from "./records.mjs";
 import { createActorLease, requestApproval, decideApproval, executeAction, revokeLease } from "./actor.mjs";
 
 const KEY = "flow-browser-state-v1";
@@ -300,6 +303,26 @@ $("chat-input").addEventListener("keydown", e => { if (e.key === "Enter") $("sen
 $("save-page-text").onclick = () => { forcePageTextSync = true;
   dispatch({ type: "SET_PAGE_TEXT", tabId: state.activeTabId, text: $("page-text").value }); };
 $("request-approval").onclick = () => { dispatch({ type: "REQUEST_APPROVAL", action: $("approval-action").value, detail: $("approval-detail").value, plan: $("approval-plan").value }); if (!state.lastError) { $("approval-action").value=""; $("approval-detail").value=""; $("approval-plan").value=""; } };
+// hour-31: history export, same pure pattern as audit export (no
+// dispatch/audit entry). Download when available, textarea fallback.
+$("export-history").onclick = () => {
+  const r = buildHistoryExport(state, Date.now());
+  if (!r.ok) { loadNote = `history export refused: ${r.reason}`; render(); return; }
+  let downloaded = false;
+  try {
+    const a = document.createElement?.("a");
+    if (a && globalThis.URL?.createObjectURL && globalThis.Blob) {
+      a.href = URL.createObjectURL(new Blob([r.text], { type: "application/json" }));
+      a.download = `flow-browser-history-${r.entries}-entries.json`;
+      a.click(); downloaded = true;
+    }
+  } catch { downloaded = false; }
+  if (!downloaded) $("history-export").value = r.text;
+  loadNote = downloaded
+    ? `history export downloaded: ${r.entries} entries, digest ${r.digest.slice(0, 12)}…`
+    : `history export ready below (download unavailable): ${r.entries} entries, digest ${r.digest.slice(0, 12)}…`;
+  render();
+};
 $("vault-btn").onclick = () => { vaultQuery = $("vault-input").value; render(); };
 $("append-log").onclick = () => { dispatch({ type: "APPEND_BUILD_LOG", entry: { changed: $("log-changed").value } }); if (!state.lastError) $("log-changed").value = ""; };
 $("dismiss-onboarding").onclick = () => dispatch({ type: "DISMISS_ONBOARDING" }); // D7
@@ -338,22 +361,137 @@ $("archive-audit").onclick = () => {
   if (!state.lastError) { exportedAudit = null; $("audit-export").value = ""; render(); }
 };
 
-// hour-26: verify-only import. No dispatch, no audit entry, no merge:
-// a pasted export can prove itself, never rewrite live evidence.
-$("verify-audit").onclick = () => {
-  const text = $("audit-import").value ?? "";
+// hour-26/28: verify-only import, paste or file. No dispatch, no
+// audit entry, no merge: an export can prove itself, never rewrite
+// live evidence. One shared path so paste/file cannot drift.
+function verifyAuditText(text, source) {
   const note = $("audit-verify-note");
-  if (!text.trim()) { note.textContent = "audit verify refused: paste an export first"; return; }
-  if (text.length > 8_000_000) { note.textContent = "audit verify refused: export too large (max 8,000,000 chars)"; return; }
+  const from = source ? ` (${source})` : "";
+  if (typeof text !== "string" || !text.trim()) { note.textContent = `audit verify refused${from}: empty export`; return; }
+  if (text.length > 8_000_000) { note.textContent = `audit verify refused${from}: export too large (max 8,000,000 chars)`; return; }
   const r = verifyAuditExport(text);
-  if (!r.ok) { note.textContent = `audit verify refused: ${r.reason}`; return; }
+  if (!r.ok) { note.textContent = `audit verify refused${from}: ${r.reason}`; return; }
   const relation = r.head === auditHead(state.audit) && r.entries === state.audit.length
     ? "matches current chain exactly"
     : state.audit[0]?.kind === "audit-archive" && state.audit[0].evidence?.includes(`head=${r.head}`)
       ? "is the archived anchor of the current chain"
       : "verified standalone; does not match current chain (not merged)";
-  note.textContent = `audit export verified: ${r.entries} entries, head ${r.head.slice(0, 12)}… — ${relation}. Nothing changed.`;
+  note.textContent = `audit export verified${from}: ${r.entries} entries, head ${r.head.slice(0, 12)}… — ${relation}. Nothing changed.`;
+}
+$("verify-audit").onclick = () => {
+  const text = $("audit-import").value ?? "";
+  if (!text.trim()) { $("audit-verify-note").textContent = "audit verify refused: paste an export first"; return; }
+  verifyAuditText(text, "");
 };
+// hour-28/35: file picker, shared by audit + history verify so the
+// two cannot drift. Size refused BEFORE reading (a huge file is never
+// loaded to discover it is huge); exactly one file; read errors
+// refused with reason; input reset so the same file can re-verify.
+function wireVerifyFile(inputId, noteId, label, verifyText, maxBytes = 8_000_000) {
+  $(inputId).addEventListener("change", async e => {
+    const input = e.target, note = $(noteId);
+    const files = input.files ?? [];
+    const done = msg => { if (msg) note.textContent = msg; input.value = ""; };
+    if (files.length !== 1) return done(files.length === 0
+      ? `${label} verify refused: choose one file first`
+      : `${label} verify refused: choose one file only`);
+    const file = files[0];
+    if (!Number.isFinite(file.size) || file.size > maxBytes)
+      return done(`${label} verify refused (${file.name || "chosen file"}): export too large (max ${maxBytes.toLocaleString("en-US")} bytes, refused before reading)`);
+    let text;
+    try { text = await file.text(); }
+    catch { return done(`${label} verify refused (${file.name || "chosen file"}): could not read file`); }
+    verifyText(text, file.name || "chosen file");
+    done();
+  });
+}
+wireVerifyFile("audit-file", "audit-verify-note", "audit", verifyAuditText);
+
+// hour-35: history verify-only import, paste or file. No dispatch, no
+// audit entry, no restore/merge: an export can prove itself (digest +
+// every URL redacted), never rewrite live tab history. Relation is
+// digest equality with a fresh pure export of current tab history.
+function verifyHistoryText(text, source) {
+  const note = $("history-verify-note");
+  const from = source ? ` (${source})` : "";
+  if (typeof text !== "string" || !text.trim()) { note.textContent = `history verify refused${from}: empty export`; return; }
+  if (text.length > 8_000_000) { note.textContent = `history verify refused${from}: export too large (max 8,000,000 chars)`; return; }
+  const r = verifyHistoryExport(text);
+  if (!r.ok) { note.textContent = `history verify refused${from}: ${r.reason}`; return; }
+  const cur = buildHistoryExport(state, Date.now());
+  const relation = cur.ok && cur.digest === r.digest
+    ? "matches current tab history exactly"
+    : "verified standalone; does not match current tab history (not imported)";
+  note.textContent = `history export verified${from}: ${r.entries} entries in ${r.tabs} tab(s), digest ${r.digest.slice(0, 12)}… — ${relation}. Nothing changed.`;
+}
+$("verify-history").onclick = () => {
+  const text = $("history-import").value ?? "";
+  if (!text.trim()) { $("history-verify-note").textContent = "history verify refused: paste an export first"; return; }
+  verifyHistoryText(text, "");
+};
+wireVerifyFile("history-file", "history-verify-note", "history", verifyHistoryText);
+
+// hour-43: vault verify-only import, paste or file. No dispatch, no
+// audit entry, no import: the shell has no vault store, so a redacted
+// metadata export proves itself standalone (digest + counts + no
+// content fields) and no relation to a live vault is claimed.
+function verifyVaultText(text, source) {
+  const note = $("vault-verify-note");
+  const from = source ? ` (${source})` : "";
+  if (typeof text !== "string" || !text.trim()) { note.textContent = `vault verify refused${from}: empty export`; return; }
+  if (text.length > 8_000_000) { note.textContent = `vault verify refused${from}: export too large (max 8,000,000 chars)`; return; }
+  const r = verifyVaultExport(text);
+  if (!r.ok) { note.textContent = `vault verify refused${from}: ${r.reason}`; return; }
+  note.textContent = `vault export verified${from}: ${r.entries} entries, digest ${r.digest.slice(0, 12)}… — verified standalone (shell has no vault store; not imported). Nothing changed.`;
+}
+$("verify-vault").onclick = () => {
+  const text = $("vault-import").value ?? "";
+  if (!text.trim()) { $("vault-verify-note").textContent = "vault verify refused: paste an export first"; return; }
+  verifyVaultText(text, "");
+};
+wireVerifyFile("vault-file", "vault-verify-note", "vault", verifyVaultText);
+
+// hour-47: bookmarks verify-only import, paste or file. No dispatch,
+// no audit entry, no import: the shell has no bookmarks store, so an
+// export proves itself standalone (digest + every URL redacted +
+// redactedUrls disclosed) and no relation to live bookmarks is claimed.
+function verifyBookmarksText(text, source) {
+  const note = $("bookmarks-verify-note");
+  const from = source ? ` (${source})` : "";
+  if (typeof text !== "string" || !text.trim()) { note.textContent = `bookmarks verify refused${from}: empty export`; return; }
+  if (text.length > 8_000_000) { note.textContent = `bookmarks verify refused${from}: export too large (max 8,000,000 chars)`; return; }
+  const r = verifyBookmarksExport(text);
+  if (!r.ok) { note.textContent = `bookmarks verify refused${from}: ${r.reason}`; return; }
+  note.textContent = `bookmarks export verified${from}: ${r.entries} entries, ${r.redactedUrls} redacted URL(s), digest ${r.digest.slice(0, 12)}… — verified standalone (shell has no bookmarks store; not imported). Nothing changed.`;
+}
+$("verify-bookmarks").onclick = () => {
+  const text = $("bookmarks-import").value ?? "";
+  if (!text.trim()) { $("bookmarks-verify-note").textContent = "bookmarks verify refused: paste an export first"; return; }
+  verifyBookmarksText(text, "");
+};
+wireVerifyFile("bookmarks-file", "bookmarks-verify-note", "bookmarks", verifyBookmarksText);
+
+// hour-53: records verify-only import, paste or file. No dispatch,
+// no audit entry, no import: the shell has no bookmarks/vault store,
+// so a bundle proves itself standalone (bundle digest + every section
+// re-verified by its own module + one export instant) and no relation
+// to live state is claimed. Cap is the core bundle cap, not the 8M
+// single-section cap, so a genuine large bundle is not refused.
+function verifyRecordsText(text, source) {
+  const note = $("records-verify-note");
+  const from = source ? ` (${source})` : "";
+  if (typeof text !== "string" || !text.trim()) { note.textContent = `records verify refused${from}: empty export`; return; }
+  if (text.length > MAX_RECORDS_EXPORT_CHARS) { note.textContent = `records verify refused${from}: export too large (max ${MAX_RECORDS_EXPORT_CHARS.toLocaleString("en-US")} chars)`; return; }
+  const r = verifyRecordsExport(text);
+  if (!r.ok) { note.textContent = `records verify refused${from}: ${r.reason}`; return; }
+  note.textContent = `records export verified${from}: audit ${r.entries.audit}, history ${r.entries.history}, bookmarks ${r.entries.bookmarks}, vault ${r.entries.vault} entries, digest ${r.digest.slice(0, 12)}… — verified standalone (shell has no bookmarks/vault store; not imported). Nothing changed.`;
+}
+$("verify-records").onclick = () => {
+  const text = $("records-import").value ?? "";
+  if (!text.trim()) { $("records-verify-note").textContent = "records verify refused: paste an export first"; return; }
+  verifyRecordsText(text, "");
+};
+wireVerifyFile("records-file", "records-verify-note", "records", verifyRecordsText, MAX_RECORDS_EXPORT_CHARS);
 
 fetch("BUILD-LOG.md").then(r => r.ok ? r.text() : Promise.reject(new Error(String(r.status))))
   .then(t => { buildLogFile = t; render(); }).catch(() => render());

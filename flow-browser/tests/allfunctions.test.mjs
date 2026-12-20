@@ -15,7 +15,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createShellState, shellReduce, normalizeAddress, localReply,
-  serializeState, deserializeState, verifyAudit } from "../src/core.mjs";
+  serializeState, deserializeState, verifyAudit, buildHistoryExport, verifyHistoryExport } from "../src/core.mjs";
 
 const root = new URL("..", import.meta.url);
 const read = p => readFile(new URL(p, root), "utf8");
@@ -86,12 +86,12 @@ const go = (b, addr) => { b.els.address.value = addr; b.els.go.click(); };
 test("presence: static control inventory is exactly the audited set", () => {
   const buttons = [...html.matchAll(/<button id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(buttons.sort(), ["append-log","archive-audit","back","cloud-toggle","dismiss-onboarding",
-    "export-audit","forward","go","new-tab","palette-btn","reload","request-approval","save-page-text",
-    "send","step-approve","step-ask","step-tab","vault-btn","verify-audit"].sort());
+    "export-audit","export-history","forward","go","new-tab","palette-btn","reload","request-approval","save-page-text",
+    "send","step-approve","step-ask","step-tab","vault-btn","verify-audit","verify-bookmarks","verify-history","verify-records","verify-vault"].sort());
   const inputs = [...html.matchAll(/<input id="([\w-]+)"/g)].map(m => m[1]);
-  assert.deepEqual(inputs.sort(), ["address","approval-action","approval-detail",
-    "chat-input","log-changed","palette-input","vault-input"].sort());
-  assert.deepEqual([...html.matchAll(/<textarea id="([\w-]+)"/g)].map(m => m[1]), ["page-text","approval-plan","audit-export","audit-import"]);
+  assert.deepEqual(inputs.sort(), ["address","approval-action","approval-detail","audit-file","bookmarks-file","history-file",
+    "chat-input","log-changed","palette-input","records-file","vault-file","vault-input"].sort());
+  assert.deepEqual([...html.matchAll(/<textarea id="([\w-]+)"/g)].map(m => m[1]), ["page-text","approval-plan","vault-import","bookmarks-import","records-import","history-export","history-import","audit-export","audit-import"]);
   const chips = [...html.matchAll(/data-act="chip" data-text="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(chips, ["Summarize this tab","Fact-check this page","Compare tabs","Explain like I'm new"]);
 });
@@ -1121,4 +1121,364 @@ test("hour-27 sensitive-action plan: required, shown, not executed, no audit lea
     assert.equal(s.approvals.length, 0, `${kind} without plan refused at core`);
     assert.match(s.lastError, /requires a plan/i);
   }
+});
+
+// hour-28: file-picker audit verify — same verify-only path as paste,
+// but from a chosen file. Oversize refused by file.size BEFORE any
+// read; read errors/empty/multiple refused with reason; nothing
+// merges/dispatches/audits; input reset so same file can re-verify.
+test("hour-28 audit file verify: verify-only, size-before-read, refusals", async () => {
+  const b = await boot();
+  b.els["new-tab"].click(); b.els["new-tab"].click();
+  b.els["export-audit"].click();
+  const text = b.els["audit-export"].value;
+  assert.ok(b.els["audit-file"], "file picker exists");
+  assert.match(html, /<input id="audit-file" type="file"/);
+  const before = JSON.stringify(b.state());
+  const pick = async files => {
+    b.els["audit-file"].files = files;
+    b.els["audit-file"].value = "C:\\fakepath\\audit.json";
+    for (const f of b.els["audit-file"].listeners.change ?? []) await f({ target: b.els["audit-file"] });
+    await tick();
+  };
+  await pick([{ name: "audit.json", size: text.length, text: async () => text }]);
+  assert.match(b.els["audit-verify-note"].textContent, /verified.*2 entries/i);
+  assert.match(b.els["audit-verify-note"].textContent, /matches current/i);
+  assert.match(b.els["audit-verify-note"].textContent, /audit\.json/);
+  assert.equal(b.els["audit-file"].value, "", "input reset for re-pick");
+  assert.equal(JSON.stringify(b.state()), before, "file verify mutates nothing");
+  // Oversize: refused by size, text() never called (no read of huge file).
+  let reads = 0;
+  await pick([{ name: "big.json", size: 8_000_001, text: async () => { reads++; return text; } }]);
+  assert.match(b.els["audit-verify-note"].textContent, /refused.*too large/i);
+  assert.equal(reads, 0, "oversize refused before read");
+  // Tampered, empty, multiple, read-error, no-file: all refused, state intact.
+  await pick([{ name: "t.json", size: 9, text: async () => "not json" }]);
+  assert.match(b.els["audit-verify-note"].textContent, /refused/i);
+  await pick([{ name: "e.json", size: 0, text: async () => "" }]);
+  assert.match(b.els["audit-verify-note"].textContent, /refused/i);
+  await pick([{ name: "a.json", size: 1, text: async () => text },
+              { name: "b.json", size: 1, text: async () => text }]);
+  assert.match(b.els["audit-verify-note"].textContent, /refused.*one file/i);
+  await pick([{ name: "x.json", size: 1, text: async () => { throw new Error("io"); } }]);
+  assert.match(b.els["audit-verify-note"].textContent, /refused.*read/i);
+  await pick([]);
+  assert.match(b.els["audit-verify-note"].textContent, /refused/i);
+  assert.equal(JSON.stringify(b.state()), before);
+});
+
+// hour-31: history export — pure, re-redacted, digest-verified.
+// Page text/messages/approvals/audit never included; sensitive params
+// and userinfo never in file even if state somehow carries them.
+test("hour-31 history export: pure, redacted, digest-verified, no leak", async () => {
+  const b = await boot();
+  go(b, "https://example.com/page?token=SECRET123&keep=1");
+  go(b, "my private query");
+  b.els["page-text"].value = "PAGETEXTMARKER words here";
+  b.els["save-page-text"].click();
+  b.els["chat-input"].value = "CHATMARKER hello";
+  b.els.send.click();
+  assert.ok(b.els["export-history"], "export button exists");
+  assert.match(html, /search quer/i, "search-query inclusion labelled");
+  const before = JSON.stringify(b.state());
+  b.els["export-history"].click();
+  const text = b.els["history-export"].value;
+  const body = JSON.parse(text);
+  assert.equal(body.format, "flow-browser-history-export");
+  assert.equal(body.version, 1);
+  assert.ok(body.entries >= 3, `entries counted: ${body.entries}`);
+  assert.match(text, /example\.com\/page/);
+  assert.match(text, /keep=1/);
+  assert.ok(!text.includes("SECRET123"), "token never exported");
+  assert.ok(!text.includes("PAGETEXTMARKER"), "page text never exported");
+  assert.ok(!text.includes("CHATMARKER"), "messages never exported");
+  assert.equal(JSON.stringify(b.state()), before, "export mutates nothing");
+  assert.match(b.els.status.textContent, /history export/i);
+  const v = verifyHistoryExport(text);
+  assert.equal(v.ok, true); assert.equal(v.entries, body.entries);
+  assert.equal(verifyHistoryExport(text.replace("example.com", "evil.example")).ok, false, "tamper refused");
+  assert.equal(verifyHistoryExport("not json").ok, false);
+  // Forged/legacy in-memory state: userinfo + secret param re-redacted,
+  // non-http history dropped to about:blank, never exported raw.
+  const st = createShellState(1000);
+  st.tabs[0].history = ["about:blank", "https://user:pw123@site.example/x?api_key=KEY123&ok=2", "file:///etc/passwd"];
+  st.tabs[0].historyIndex = 1; st.tabs[0].url = st.tabs[0].history[1];
+  st.tabs[0].pageText = "PAGETEXTMARKER2";
+  const r = buildHistoryExport(st, 2000);
+  assert.equal(r.ok, true);
+  assert.ok(!r.text.includes("pw123") && !r.text.includes("KEY123"), "userinfo/secret re-redacted");
+  assert.ok(!r.text.includes("file://") && !r.text.includes("PAGETEXTMARKER2"));
+  assert.match(r.text, /site\.example\/x/); assert.match(r.text, /ok=2/);
+  assert.equal(verifyHistoryExport(r.text).ok, true);
+  assert.equal(buildHistoryExport(null, 1).ok, false);
+  assert.equal(buildHistoryExport(st, NaN).ok, false);
+});
+
+// hour-35: history verify UI — verify-only paste/file, mirroring audit
+// verify. A saved history export can prove itself (digest + redaction)
+// and its relation to current tab history is stated; it is never
+// imported/restored/merged, nothing dispatches or audits.
+test("hour-35 history verify UI: verify-only paste/file, relation, refusals", async () => {
+  const b = await boot();
+  go(b, "https://example.com/page?keep=1");
+  b.els["export-history"].click();
+  const text = b.els["history-export"].value;
+  const entries = JSON.parse(text).entries;
+  assert.ok(b.els["verify-history"], "verify button exists");
+  assert.ok(b.els["history-import"], "import textarea exists");
+  assert.ok(b.els["history-file"], "file picker exists");
+  assert.match(html, /<input id="history-file" type="file"/);
+  const before = JSON.stringify(b.state());
+  b.els["history-import"].value = text;
+  b.els["verify-history"].click();
+  assert.match(b.els["history-verify-note"].textContent, new RegExp(`verified.*${entries} entries`, "i"));
+  assert.match(b.els["history-verify-note"].textContent, /matches current/i);
+  assert.match(b.els["history-verify-note"].textContent, /nothing changed/i);
+  assert.equal(JSON.stringify(b.state()), before, "verify mutates nothing");
+  // Tampered, garbage, empty, oversize: refused, state untouched.
+  for (const bad of [text.replace("example.com", "evil.example"), "not json", "", "x".repeat(8_000_001)]) {
+    b.els["history-import"].value = bad;
+    b.els["verify-history"].click();
+    assert.match(b.els["history-verify-note"].textContent, /refused/i, `refused: ${bad.slice(0, 12)}`);
+  }
+  assert.equal(JSON.stringify(b.state()), before);
+  // File path: same verify, filename shown, input reset.
+  const pick = async files => {
+    b.els["history-file"].files = files;
+    b.els["history-file"].value = "C:\\fakepath\\history.json";
+    for (const f of b.els["history-file"].listeners.change ?? []) await f({ target: b.els["history-file"] });
+    await tick();
+  };
+  await pick([{ name: "history.json", size: text.length, text: async () => text }]);
+  assert.match(b.els["history-verify-note"].textContent, /verified/i);
+  assert.match(b.els["history-verify-note"].textContent, /history\.json/);
+  assert.equal(b.els["history-file"].value, "", "input reset for re-pick");
+  // Oversize refused by size BEFORE read; multiple/read-error/no-file refused.
+  let reads = 0;
+  await pick([{ name: "big.json", size: 8_000_001, text: async () => { reads++; return text; } }]);
+  assert.match(b.els["history-verify-note"].textContent, /refused.*too large/i);
+  assert.equal(reads, 0, "oversize refused before read");
+  await pick([{ name: "a.json", size: 1, text: async () => text },
+              { name: "b.json", size: 1, text: async () => text }]);
+  assert.match(b.els["history-verify-note"].textContent, /refused.*one file/i);
+  await pick([{ name: "x.json", size: 1, text: async () => { throw new Error("io"); } }]);
+  assert.match(b.els["history-verify-note"].textContent, /refused.*read/i);
+  await pick([]);
+  assert.match(b.els["history-verify-note"].textContent, /refused/i);
+  assert.equal(JSON.stringify(b.state()), before, "file verify mutates nothing");
+  // After navigating elsewhere, same export verifies standalone, not merged.
+  go(b, "https://other.example/");
+  const afterNav = JSON.stringify(b.state());
+  b.els["history-import"].value = text;
+  b.els["verify-history"].click();
+  assert.match(b.els["history-verify-note"].textContent, /verified standalone/i);
+  assert.equal(JSON.stringify(b.state()), afterNav, "standalone verify never restores");
+});
+
+// hour-43: vault verify UI — verify-only paste/file. A saved redacted
+// vault metadata export can prove itself; it is never imported (the
+// shell has no vault store), nothing dispatches or audits, and no
+// relation to a live vault is claimed.
+test("hour-43 vault verify UI: verify-only paste/file, forgery/refusals", async () => {
+  const { createRecordsState, addVaultRecord } = await import("../src/history.mjs");
+  const { buildVaultExport } = await import("../src/vault.mjs");
+  let s = createRecordsState();
+  s = addVaultRecord(s, { kind: "note", title: "TITLEMARKER", text: "TEXTMARKER secret", now: 1700000000000 }).state;
+  const text = buildVaultExport(s, 1700000001000).text;
+  const b = await boot();
+  assert.ok(b.els["verify-vault"], "verify button exists");
+  assert.ok(b.els["vault-import"], "import textarea exists");
+  assert.ok(b.els["vault-file"], "file picker exists");
+  assert.match(html, /<input id="vault-file" type="file"/);
+  const before = JSON.stringify(b.state());
+  b.els["vault-import"].value = text;
+  b.els["verify-vault"].click();
+  assert.match(b.els["vault-verify-note"].textContent, /verified.*1 entries/i);
+  assert.match(b.els["vault-verify-note"].textContent, /standalone/i);
+  assert.match(b.els["vault-verify-note"].textContent, /nothing changed/i);
+  assert.ok(!b.els["vault-verify-note"].textContent.includes("TEXTMARKER"));
+  assert.equal(JSON.stringify(b.state()), before, "verify mutates nothing");
+  const forged = JSON.parse(text); forged.records[0].text = "TEXTMARKER";
+  for (const bad of [text.replace('"note"', '"build"'), JSON.stringify(forged),
+                     "not json", "", "x".repeat(8_000_001)]) {
+    b.els["vault-import"].value = bad;
+    b.els["verify-vault"].click();
+    assert.match(b.els["vault-verify-note"].textContent, /refused/i, `refused: ${bad.slice(0, 12)}`);
+  }
+  assert.equal(JSON.stringify(b.state()), before);
+  const pick = async files => {
+    b.els["vault-file"].files = files;
+    b.els["vault-file"].value = "C:\\fakepath\\vault.json";
+    for (const f of b.els["vault-file"].listeners.change ?? []) await f({ target: b.els["vault-file"] });
+    await tick();
+  };
+  await pick([{ name: "vault.json", size: text.length, text: async () => text }]);
+  assert.match(b.els["vault-verify-note"].textContent, /verified/i);
+  assert.match(b.els["vault-verify-note"].textContent, /vault\.json/);
+  assert.equal(b.els["vault-file"].value, "", "input reset for re-pick");
+  let reads = 0;
+  await pick([{ name: "big.json", size: 8_000_001, text: async () => { reads++; return text; } }]);
+  assert.match(b.els["vault-verify-note"].textContent, /refused.*too large/i);
+  assert.equal(reads, 0, "oversize refused before read");
+  await pick([{ name: "a.json", size: 1, text: async () => text },
+              { name: "b.json", size: 1, text: async () => text }]);
+  assert.match(b.els["vault-verify-note"].textContent, /refused.*one file/i);
+  await pick([{ name: "x.json", size: 1, text: async () => { throw new Error("io"); } }]);
+  assert.match(b.els["vault-verify-note"].textContent, /refused.*read/i);
+  await pick([]);
+  assert.match(b.els["vault-verify-note"].textContent, /refused/i);
+  assert.equal(JSON.stringify(b.state()), before, "file verify mutates nothing");
+});
+
+// hour-47: bookmarks verify UI — verify-only paste/file. A saved
+// bookmarks export can prove itself; never imported (shell has no
+// bookmarks store), nothing dispatches/audits, no relation claimed.
+test("hour-47 bookmarks verify UI: verify-only paste/file, forgery/refusals", async () => {
+  const { createRecordsState, addBookmark, buildBookmarksExport } =
+    await import("../src/history.mjs");
+  let s = createRecordsState();
+  s = addBookmark(s, { url: "https://user:pw@example.com/a?token=SECRETVAL&page=2#frag",
+    title: "Example", now: 1700000000000 }).state;
+  const built = buildBookmarksExport(s, 1700000001000);
+  assert.equal(built.ok, true); assert.equal(built.redactedUrls, 1);
+  const text = built.text;
+  assert.ok(!text.includes("SECRETVAL"));
+  const b = await boot();
+  assert.ok(b.els["verify-bookmarks"], "verify button exists");
+  assert.ok(b.els["bookmarks-import"], "import textarea exists");
+  assert.ok(b.els["bookmarks-file"], "file picker exists");
+  assert.match(html, /<input id="bookmarks-file" type="file"/);
+  const before = JSON.stringify(b.state());
+  b.els["bookmarks-import"].value = text;
+  b.els["verify-bookmarks"].click();
+  assert.match(b.els["bookmarks-verify-note"].textContent, /verified.*1 entries/i);
+  assert.match(b.els["bookmarks-verify-note"].textContent, /1 redacted/i);
+  assert.match(b.els["bookmarks-verify-note"].textContent, /standalone/i);
+  assert.match(b.els["bookmarks-verify-note"].textContent, /nothing changed/i);
+  assert.ok(!b.els["bookmarks-verify-note"].textContent.includes("SECRETVAL"));
+  assert.equal(JSON.stringify(b.state()), before, "verify mutates nothing");
+  const forged = JSON.parse(text); forged.records[0].note = "x";
+  const secret = JSON.parse(text);
+  secret.records[0].url = "https://example.com/a?token=SECRETVAL";
+  for (const bad of [text.replace("example.com", "evil.com"),
+                     JSON.stringify(forged), JSON.stringify(secret),
+                     "not json", "", "x".repeat(8_000_001)]) {
+    b.els["bookmarks-import"].value = bad;
+    b.els["verify-bookmarks"].click();
+    assert.match(b.els["bookmarks-verify-note"].textContent, /refused/i,
+      `refused: ${bad.slice(0, 12)}`);
+  }
+  assert.equal(JSON.stringify(b.state()), before);
+  const pick = async files => {
+    b.els["bookmarks-file"].files = files;
+    b.els["bookmarks-file"].value = "C:\\fakepath\\bookmarks.json";
+    for (const f of b.els["bookmarks-file"].listeners.change ?? [])
+      await f({ target: b.els["bookmarks-file"] });
+    await tick();
+  };
+  await pick([{ name: "bookmarks.json", size: text.length, text: async () => text }]);
+  assert.match(b.els["bookmarks-verify-note"].textContent, /verified/i);
+  assert.match(b.els["bookmarks-verify-note"].textContent, /bookmarks\.json/);
+  assert.equal(b.els["bookmarks-file"].value, "", "input reset for re-pick");
+  let reads = 0;
+  await pick([{ name: "big.json", size: 8_000_001,
+    text: async () => { reads++; return text; } }]);
+  assert.match(b.els["bookmarks-verify-note"].textContent, /refused.*too large/i);
+  assert.equal(reads, 0, "oversize refused before read");
+  await pick([{ name: "a.json", size: 1, text: async () => text },
+              { name: "b.json", size: 1, text: async () => text }]);
+  assert.match(b.els["bookmarks-verify-note"].textContent, /refused.*one file/i);
+  await pick([{ name: "x.json", size: 1, text: async () => { throw new Error("io"); } }]);
+  assert.match(b.els["bookmarks-verify-note"].textContent, /refused.*read/i);
+  await pick([]);
+  assert.match(b.els["bookmarks-verify-note"].textContent, /refused/i);
+  assert.equal(JSON.stringify(b.state()), before, "file verify mutates nothing");
+});
+
+// hour-53: records verify UI — verify-only paste/file. A saved
+// records bundle can prove itself section by section; never imported
+// (shell has no bookmarks/vault store), nothing dispatches/audits,
+// no relation to live state claimed, per-section entries disclosed.
+test("hour-53 records verify UI: verify-only paste/file, forgery/refusals", async () => {
+  const { createShellState, shellReduce, sha256Hex } =
+    await import("../src/core.mjs");
+  const { createRecordsState, addBookmark, addVaultRecord } =
+    await import("../src/history.mjs");
+  const { buildRecordsExport, MAX_RECORDS_EXPORT_CHARS } =
+    await import("../src/records.mjs");
+  const NOW = 1700000100000;
+  let shell = createShellState(NOW);
+  shell = shellReduce(shell, { type: "NAVIGATE",
+    input: "https://example.com/a", now: NOW + 1 });
+  let records = createRecordsState();
+  records = addBookmark(records, {
+    url: "https://user:pw53@news.example.org/?token=SEKRET53",
+    title: "News", now: NOW }).state;
+  records = addVaultRecord(records, { kind: "note",
+    title: "VAULTTITLE53", text: "VAULTSECRET53", now: NOW }).state;
+  const built = buildRecordsExport(shell, records, NOW + 2);
+  assert.equal(built.ok, true, built.reason);
+  const text = built.text;
+  for (const leak of ["SEKRET53", "pw53@", "VAULTSECRET53", "VAULTTITLE53"])
+    assert.ok(!text.includes(leak), `leak: ${leak}`);
+  const b = await boot();
+  assert.ok(b.els["verify-records"], "verify button exists");
+  assert.ok(b.els["records-import"], "import textarea exists");
+  assert.ok(b.els["records-file"], "file picker exists");
+  assert.match(html, /<input id="records-file" type="file"/);
+  const before = JSON.stringify(b.state());
+  b.els["records-import"].value = text;
+  b.els["verify-records"].click();
+  const note = () => b.els["records-verify-note"].textContent;
+  assert.match(note(), /verified/i);
+  for (const name of ["audit", "history", "bookmarks", "vault"])
+    assert.ok(note().includes(`${name} ${built.entries[name]}`),
+      `entries disclosed: ${name}`);
+  assert.match(note(), /standalone/i);
+  assert.match(note(), /nothing changed/i);
+  for (const leak of ["SEKRET53", "VAULTSECRET53"])
+    assert.ok(!note().includes(leak));
+  assert.equal(JSON.stringify(b.state()), before, "verify mutates nothing");
+  const forge = mutate => { const x = JSON.parse(text); mutate(x);
+    x.digest = sha256Hex(JSON.stringify(
+      { entries: x.entries, sections: x.sections }));
+    return JSON.stringify(x); };
+  for (const bad of [text.replace("example.com", "evil.example"),
+                     forge(x => { delete x.sections.vault; }),
+                     forge(x => { x.entries.bookmarks = 99; }),
+                     forge(x => { x.sections.history.exportedAt = NOW - 9; }),
+                     "not json", "",
+                     "x".repeat(MAX_RECORDS_EXPORT_CHARS + 1)]) {
+    b.els["records-import"].value = bad;
+    b.els["verify-records"].click();
+    assert.match(note(), /refused/i, `refused: ${bad.slice(0, 12)}`);
+  }
+  assert.equal(JSON.stringify(b.state()), before);
+  const pick = async files => {
+    b.els["records-file"].files = files;
+    b.els["records-file"].value = "C:\\fakepath\\records.json";
+    for (const f of b.els["records-file"].listeners.change ?? [])
+      await f({ target: b.els["records-file"] });
+    await tick();
+  };
+  await pick([{ name: "records.json", size: text.length,
+    text: async () => text }]);
+  assert.match(note(), /verified/i);
+  assert.match(note(), /records\.json/);
+  assert.equal(b.els["records-file"].value, "", "input reset for re-pick");
+  let reads = 0;
+  await pick([{ name: "big.json", size: MAX_RECORDS_EXPORT_CHARS + 1,
+    text: async () => { reads++; return text; } }]);
+  assert.match(note(), /refused.*too large/i);
+  assert.equal(reads, 0, "oversize refused before read");
+  await pick([{ name: "a.json", size: 1, text: async () => text },
+              { name: "b.json", size: 1, text: async () => text }]);
+  assert.match(note(), /refused.*one file/i);
+  await pick([{ name: "x.json", size: 1,
+    text: async () => { throw new Error("io"); } }]);
+  assert.match(note(), /refused.*read/i);
+  await pick([]);
+  assert.match(note(), /refused/i);
+  assert.equal(JSON.stringify(b.state()), before,
+    "file verify mutates nothing");
 });

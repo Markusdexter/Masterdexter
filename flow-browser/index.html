@@ -79,6 +79,29 @@
     <h3>Vault Search — real local records</h3>
     <div class="row"><input id="vault-input" placeholder="Search messages, audit, approvals, build log"><button id="vault-btn">Search</button></div>
     <div id="vault-results"></div>
+    <h3>Vault Export Verify</h3>
+    <textarea id="vault-import" rows="3" placeholder="Paste a saved vault metadata export here to verify it (verify-only: never imported; contains no record text or titles)"></textarea>
+    <div class="row"><button id="verify-vault">Verify pasted vault export</button>
+    <label>or verify a saved export file <input id="vault-file" type="file" accept=".json,application/json"></label></div>
+    <p id="vault-verify-note" class="muted">Verification checks the digest, kind counts and that no record text/title fields are present. The shell has no vault store, so this is standalone verification only. It changes nothing.</p>
+    <h3>Bookmarks Export Verify</h3>
+    <textarea id="bookmarks-import" rows="3" placeholder="Paste a saved bookmarks export here to verify it (verify-only: never imported)"></textarea>
+    <div class="row"><button id="verify-bookmarks">Verify pasted bookmarks export</button>
+    <label>or verify a saved export file <input id="bookmarks-file" type="file" accept=".json,application/json"></label></div>
+    <p id="bookmarks-verify-note" class="muted">Verification checks the digest, that every URL is redacted, and discloses how many URLs were redacted at export. The shell has no bookmarks store, so this is standalone verification only. It changes nothing.</p>
+    <h3>Records Bundle Verify</h3>
+    <textarea id="records-import" rows="3" placeholder="Paste a saved records bundle here to verify it (verify-only: never imported; audit + history + bookmarks + vault metadata)"></textarea>
+    <div class="row"><button id="verify-records">Verify pasted records bundle</button>
+    <label>or verify a saved export file <input id="records-file" type="file" accept=".json,application/json"></label></div>
+    <p id="records-verify-note" class="muted">Verification re-checks every section with its own verifier plus the bundle digest and one-export-instant rule, and discloses per-section entry counts. The shell has no bookmarks/vault store, so this is standalone verification only. It changes nothing.</p>
+    <h3>History Export</h3>
+    <div class="row"><button id="export-history">Export tab history (JSON download)</button></div>
+    <p class="muted">Exports tab history URLs only — no page text, messages, approvals or audit. Credentials and sensitive parameters are stripped, but full URLs are included, so search queries in search URLs are in the file. Keep it private.</p>
+    <textarea id="history-export" rows="3" readonly placeholder="History export text appears here only if download is unavailable"></textarea>
+    <textarea id="history-import" rows="3" placeholder="Paste a saved history export here to verify it (verify-only: never imported or restored)"></textarea>
+    <div class="row"><button id="verify-history">Verify pasted history export</button>
+    <label>or verify a saved export file <input id="history-file" type="file" accept=".json,application/json"></label></div>
+    <p id="history-verify-note" class="muted">Verification checks the digest and that every URL is redacted, and states how the export relates to current tab history. It changes nothing.</p>
     <h3 id="build-log">Build Log</h3>
     <div id="build-log-entries"></div>
     <div class="row"><input id="log-changed" placeholder="What changed"><button id="append-log">Append session entry</button></div>
@@ -89,7 +112,8 @@
     <p id="audit-export-note" class="muted">Export first: archive only replaces exactly what was exported, seeding a new chain with its head anchor. The shell cannot prove you saved the download — archiving is your assertion that you kept it.</p>
     <textarea id="audit-export" rows="3" readonly placeholder="Export text appears here only if download is unavailable"></textarea>
     <textarea id="audit-import" rows="3" placeholder="Paste a saved audit export here to verify it (verify-only: never merged into the live chain)"></textarea>
-    <div class="row"><button id="verify-audit">Verify pasted audit export</button></div>
+    <div class="row"><button id="verify-audit">Verify pasted audit export</button>
+    <label>or verify a saved export file <input id="audit-file" type="file" accept=".json,application/json"></label></div>
     <p id="audit-verify-note" class="muted">Verification checks digest, chain and anchors, and states how the export relates to the current chain. It changes nothing.</p>
   </aside>
 </main>

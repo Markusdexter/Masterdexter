@@ -204,3 +204,126 @@ re-request warning. Plan text never enters audit (kind+planChars only,
 pinned with secret marker). Heuristic is not the security gate — Actor
 lease kind+plan+fingerprint+Broker remains that. Pinned by hour-27
 test. WARN stays.
+
+## hour-28 audit file-picker verify (2026-12-19 02:00 CET)
+File input beside paste verify, one shared verifyAuditText path (no
+drift). Exactly one file; size >8,000,000 refused by file.size BEFORE
+reading (text() never called, pinned); empty/tampered/read-error/
+multiple/no-file refused with reason; filename shown via textContent;
+input reset for re-pick. Verify-only: no dispatch/audit/merge, state
+byte-identical (pinned). Pinned by hour-28 test. WARN stays.
+
+## hour-31 history export (2026-12-19 05:00 CET)
+Export tab history button: pure buildHistoryExport (no dispatch/audit/
+mutation, state byte-identical pinned), tab-history URLs only — page
+text/messages/approvals/audit never included (markers pinned absent).
+URLs re-redacted at export (userinfo/sensitive params stripped,
+non-http(s) -> about:blank) even from forged in-memory state; full
+URLs incl. search queries labelled in UI. Digest self-verifying;
+verifyHistoryExport refuses tamper, truncation, and any non-redacted
+URL even with recomputed digest (adversarial probe). Hours 29-30 left
+no log; baseline re-measured 164/164, suite 165/165 x2. Pinned by
+hour-31 test. WARN stays.
+
+## hour-35 history verify UI (2026-12-19 09:00 CET)
+Verify pasted/file-picked history export: shared verifyHistoryText +
+wireVerifyFile (audit file picker refactored onto same helper, hour-28
+still green). Digest + redaction checked by verifyHistoryExport;
+relation = digest equality vs fresh pure export of current tab
+history (matches exactly / verified standalone, not imported).
+Verify-only: no dispatch/audit/restore/merge, state byte-identical
+pinned; oversize refused before read (text() never called, pinned);
+tampered/garbage/empty/multiple/read-error/no-file refused.
+Adversarial probe: secret URL with recomputed digest refused,
+null/array/number refused, genuine verifies. Hours 32-34 left no
+log; baseline 165/165, suite 166/166 x2. Pinned by hour-35 test.
+WARN stays (digest is tamper-evidence, not a signature; Tauri/Rust +
+local AI absent, Manager PC retest deciding).
+
+## hour-39 vault metadata export (2026-12-19 13:00 CET)
+buildVaultExport/verifyVaultExport in src/vault.mjs (core only, not
+UI-wired — shell has no vault store yet, stated honestly). Redacted
+metadata only: id/kind/createdAt/titleChars/textChars + kind counts;
+record text/title markers pinned absent; pure (state byte-identical);
+empty vault = 0 entries, never canned; cloud-on/invalid/duplicate-id
+refused. Verify refuses text/title/extra fields, bad kind, oversize
+lengths, counts lie, duplicate ids even with recomputed digest
+(adversarial probe), plus tamper/truncation. Hours 36-38 left no log;
+baseline 166/166, suite 167/167 x2. Pinned by hour-39 test. WARN stays
+(digest is tamper-evidence, not a signature; Tauri/Rust + local AI
+absent, Manager PC retest deciding).
+
+## hour-43 vault verify UI (2026-12-19 17:00 CET)
+vault-import/verify-vault/vault-file/vault-verify-note; paste+file one
+shared wireVerifyFile path (oversize refused before read, one-file/
+read-error refusals, input reset). Verify-only: no dispatch/audit/
+import, state byte-identical pinned; honest standalone (shell has no
+vault store, no relation claim). Tamper, content-field forgery,
+garbage/empty/oversize refused; adversarial title-forge with
+recomputed digest, null/array/truncated refused, genuine verifies.
+Baseline 167/167, suite 168/168 x2. Pinned by hour-43 test. WARN stays
+(digest is tamper-evidence, not a signature; Tauri/Rust + local AI
+absent, Manager PC retest deciding).
+
+## hour-45 bookmarks export (2026-12-19 19:00 CET)
+buildBookmarksExport/verifyBookmarksExport in src/history.mjs (core
+only, not UI-wired — shell has no bookmarks store yet, stated
+honestly). Pure; url+title re-redacted (userinfo/sensitive
+params/fragment stripped, redactedUrls disclosed + digest-covered,
+id recomputed from redacted URL, URL-like title -> hostname);
+history/vault never included; empty = 0 entries; cloud-on/invalid/
+duplicate/collision-after-redaction refused. Verify refuses
+secret/non-canonical URL, URL-like title, extra fields, dup id/url,
+entries/digest mismatch even with recomputed digest; adversarial
+userinfo/fragment/javascript:/redacted-lie/array/null/truncated
+refused, genuine verifies. Baseline 168/168, suite 169/169 x2.
+Pinned by hour-45 test. WARN stays (digest is tamper-evidence, not a
+signature; Tauri/Rust + local AI absent, Manager PC retest deciding).
+
+## hour-47 bookmarks verify UI (2026-12-19 21:00 CET)
+bookmarks-import/verify-bookmarks/bookmarks-file/
+bookmarks-verify-note; paste+file one shared wireVerifyFile path
+(oversize refused before read, one-file/read-error refusals, input
+reset). Verify-only: no dispatch/audit/import, state byte-identical
+pinned; honest standalone (shell has no bookmarks store, no relation
+claim), redactedUrls disclosed. Tamper, secret-url/extra-field
+forgery, garbage/empty/oversize refused; adversarial userinfo/
+fragment/javascript:/dup/null/array/truncated/wrong-format with
+recomputed digest refused, genuine verifies. Residual: redactedUrls
+is exporter-asserted (recomputed-digest lie verifies; digest is
+tamper-evidence, not a signature). Baseline 169/169, suite 170/170
+x2. Pinned by hour-47 test. WARN stays (Tauri/Rust + local AI
+absent, Manager PC retest deciding).
+
+## hour-49 records export-all (2026-12-19 23:00 CET)
+buildRecordsExport/verifyRecordsExport in src/records.mjs (core only,
+not UI-wired, stated honestly). Pure all-or-nothing bundle of the
+audit/history/bookmarks/vault-metadata section exports at one
+exportedAt; each section built + re-verified by its own module, so
+vault text/titles and URL secrets (query + fragment params) never
+enter the file; empty records = honest zeros; invalid/cloud-on/
+broken-audit input refused whole. Verify refuses missing/extra/
+stale-instant sections, extra fields, entries lies, secret-URL and
+vault-content section forgery even with recomputed section+bundle
+digests, oversize >32M chars; adversarial section-swap/negative-
+entries/string-timestamp/null-section/truncated/array/wrong-format/
+audit-tamper refused, genuine verifies. Baseline 170/170, suite
+171/171 x2. Pinned by hour-49 test. WARN stays (digest is
+tamper-evidence, not a signature; Tauri/Rust + local AI absent,
+Manager PC retest deciding).
+
+## hour-53 records verify UI (2026-12-20 03:00 CET)
+records-import/verify-records/records-file/records-verify-note;
+verifyRecordsText shared paste/file via wireVerifyFile (now
+maxBytes-parameterised: records uses core bundle cap 32M refused
+before read, other verifies keep 8M). Verify-only: no dispatch/
+audit/import, state byte-identical; tamper, missing-section,
+entries-lie and stale-instant forgery with recomputed bundle digest,
+garbage/empty/oversize, multiple/read-error/no-file refused;
+genuine paste+file verifies with per-section entries disclosed,
+honest standalone (no bookmarks/vault store, no relation claim),
+no secret/vault-content leak into note. Baseline 171/171, suite
+172/172 x2 (see BUILD-LOG). Pinned by hour-53 test. WARN stays
+(digest is tamper-evidence, not a signature; records export still
+has no UI button; Tauri/Rust + local AI absent, Manager PC retest
+deciding).

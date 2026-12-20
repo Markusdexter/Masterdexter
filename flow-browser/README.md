@@ -48,8 +48,42 @@ local-AI limits, URL policy.
   digest; tamper/truncation detectable), and archive only replaces
   exactly the exported head+count, seeding the new chain with that
   anchor. The shell cannot prove the download was saved — archiving is
-  the user's assertion they kept it, labelled in the UI. Verify pasted
-export (hour-26) checks a saved export (digest + chain + anchors) and
+  the user's assertion they kept it, labelled in the UI. History export (hour-31) downloads tab-history URLs only (no page
+text/messages/approvals/audit), re-redacted at export, digest-
+verified; full URLs include search queries, labelled in the UI.
+History verify (hour-35) checks a saved history export pasted or
+file-picked (digest + every URL redacted, size refused before
+reading) and states its relation to current tab history —
+verify-only, never imported or restored. Vault export (hour-39, core
+only: the shell has no vault store yet) is redacted
+metadata only — id/kind/createdAt/title+text lengths, never record
+text or titles — digest-verified, verify refuses content fields even
+with a recomputed digest. Vault verify (hour-43) checks a saved vault
+export pasted or file-picked (size refused before reading) standalone
+— verify-only, never imported, no live-vault relation claimed.
+Bookmarks export (hour-45, core only: shell has no bookmarks store
+yet) exports user-curated url+title re-redacted (userinfo/sensitive
+params/fragment stripped, redacted count disclosed+digested,
+URL-like titles collapsed to hostname), digest-verified; verify
+refuses secret-bearing URLs/extra fields/duplicates even with a
+recomputed digest. Bookmarks verify (hour-47) checks a saved
+bookmarks export pasted or file-picked (size refused before reading)
+standalone and discloses the redacted-URL count — verify-only, never
+imported, no live-bookmarks relation claimed; the count is
+exporter-asserted and digest-covered, not independently provable.
+Records export-all (hour-49, core only: no export button yet) bundles
+the audit, history, bookmarks and vault-metadata section exports into
+one file, all-or-nothing at one export instant; verify re-checks
+every section with its own verifier plus bundle entries/digest, so
+missing/extra/stale sections and section forgery are refused even
+with recomputed digests. Records verify (hour-53) checks a saved
+bundle pasted or file-picked (bundle-size cap refused before
+reading) standalone and discloses per-section entry counts —
+verify-only, never imported, no live-state relation claimed. Digest
+is tamper-evidence, not a signature.
+Verify pasted
+or file-picked export (hour-26/28; file size refused before reading)
+checks a saved export (digest + chain + anchors) and
 states its relation to the current chain — verify-only, never merged
 or restored into live evidence. Sensitive-action
   requests (hour-27: download/upload/delete/send/buy/sign-in/fill-form,
