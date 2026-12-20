@@ -338,3 +338,17 @@ through hour-53 verify UI; tamper refused. Baseline 172/172, suite
 173/173 x2 (see BUILD-LOG). Pinned by hour-58 test. WARN stays
 (digest is tamper-evidence, not a signature; Tauri/Rust + local AI
 absent, Manager PC retest deciding).
+
+## hour-59 bookmarks store wiring (2026-12-20 09:00 CET)
+bookmark-tab + bookmarks-list (open/remove data-act); existing pure
+records store persisted under flow-browser-records-v1, corrupt
+envelope refused whole with honest empty + note. About:blank refused,
+dedupe no-op with no fabricated audit, title=hostname (search query
+never stored), add/remove audited by bookmark id only via core
+BOOKMARK_EVENT (forged event/id/count refused), audit-cap refuses
+before mutation, open navigates via NAVIGATE from store lookup.
+Records export now carries real bookmarks (vault still honestly
+empty, cloud ON refuses whole); bookmarks verify states relation to
+current bookmarks. Baseline 173/173, suite 174/174 x2 (see
+BUILD-LOG). Pinned by hour-59 test. WARN stays (no vault store yet;
+Tauri/Rust + local AI absent, Manager PC retest deciding).

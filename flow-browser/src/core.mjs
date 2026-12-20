@@ -377,6 +377,21 @@ export function shellReduce(state, action) {
       }
       break;
     }
+    case "BOOKMARK_EVENT": {
+      // hour-59: bookmarks live in the records store (history.mjs);
+      // the shell audit records the event by bookmark id only — URL
+      // and title never enter the audit log. Fail closed on shape.
+      if (!["add", "remove"].includes(action.event)
+          || !/^b-[0-9a-f]{16}$/.test(action.bookmarkId ?? "")
+          || !Number.isInteger(action.count) || action.count < 0
+          || action.count > 2000) {
+        s.lastError = "invalid bookmark event"; break; }
+      if (capped("bookmark", 0, SHELL_CAPS.tabs)) break;
+      s.audit = appendAudit(s.audit, { kind: `bookmark-${action.event}`,
+        detail: action.bookmarkId,
+        evidence: `bookmark=${action.bookmarkId} bookmarks=${action.count}` }, auditNow);
+      break;
+    }
     case "ARCHIVE_AUDIT": {
       // hour-25: replace the chain only against the exact exported
       // anchor (head+count). Bypasses capped() deliberately: archive is

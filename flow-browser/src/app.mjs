@@ -1,6 +1,7 @@
-import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, verifyAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS, classifySensitiveAction, buildHistoryExport, verifyHistoryExport } from "./core.mjs";
+import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, verifyAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS, classifySensitiveAction, buildHistoryExport, verifyHistoryExport, SHELL_CAPS } from "./core.mjs";
 import { verifyVaultExport } from "./vault.mjs";
-import { verifyBookmarksExport } from "./history.mjs";
+import { verifyBookmarksExport, buildBookmarksExport, createRecordsState,
+  addBookmark, removeBookmark, serializeRecords, deserializeRecords } from "./history.mjs";
 import { buildRecordsExport, verifyRecordsExport, MAX_RECORDS_EXPORT_CHARS } from "./records.mjs";
 import { createActorLease, requestApproval, decideApproval, executeAction, revokeLease } from "./actor.mjs";
 
@@ -13,6 +14,24 @@ try {
     if (r.ok) state = r.state; else { state = createShellState(Date.now()); loadNote = r.error; }
   } else state = createShellState(Date.now());
 } catch { state = createShellState(Date.now()); loadNote = "local storage unavailable, session only"; }
+
+// hour-59: bookmarks records store, separate persisted envelope.
+// Corrupt records are refused whole (honest empty + note); the bad
+// envelope is only replaced by the next successful bookmark change.
+const RECORDS_KEY = "flow-browser-records-v1";
+let records = createRecordsState();
+try {
+  const savedRecords = localStorage.getItem(RECORDS_KEY);
+  if (savedRecords) {
+    const r = deserializeRecords(savedRecords);
+    if (r.ok) records = r.state;
+    else loadNote = loadNote ? `${loadNote}; ${r.error}` : r.error;
+  }
+} catch { loadNote = loadNote || "local storage unavailable, session only"; }
+function persistRecords() {
+  try { localStorage.setItem(RECORDS_KEY, serializeRecords(records)); }
+  catch { loadNote = "local storage unavailable, session only"; }
+}
 
 let pageTextTabId = null, forcePageTextSync = false;
 let paletteOpen = false, paletteQuery = "", vaultQuery = null, buildLogFile = "";
@@ -232,6 +251,11 @@ function render() {
     : vault.results.length ? vault.results.map(r => `<div class="card"><b>${esc(r.kind)}</b><p>${esc(r.text)}</p></div>`).join("") +
         (vault.omitted ? `<p class="muted">${vault.omitted} more matching records not shown (first 50).</p>` : "")
     : `<p class="muted">No records yet for “${esc(vaultQuery.trim())}”.</p>`;
+  $("bookmarks-list").innerHTML = records.bookmarks.length
+    ? records.bookmarks.map(bm => `<div class="card"><b>${esc(bm.title || new URL(bm.url).hostname)}</b><p class="muted">${esc(bm.url)}</p>
+        <button data-act="bookmark-open" data-id="${bm.id}">Open</button>
+        <button data-act="bookmark-remove" data-id="${bm.id}">Remove</button></div>`).join("")
+    : `<p class="muted">No bookmarks yet.</p>`;
   $("build-log-entries").innerHTML =
     (state.buildLog.length ? state.buildLog.map(b =>
       `<div class="card"><b>${esc(b.buildId)}</b> ${esc(b.status)}<p>${esc(b.changed)}</p></div>`).join("")
@@ -246,7 +270,7 @@ function render() {
       : `Audit changed since export (${exportedAudit.entries} entries exported, ${state.audit.length} now) — export again before archiving.`)
     : "Export first: archive only replaces exactly what was exported, seeding a new chain with its head anchor. The shell cannot prove you saved the download — archiving is your assertion that you kept it.";
   $("status").textContent =
-    `Tabs ${state.tabs.length} · Messages ${state.messages.length} · Approvals ${state.approvals.filter(x => x.status === "pending").length} pending` +
+    `Tabs ${state.tabs.length} · Bookmarks ${records.bookmarks.length} · Messages ${state.messages.length} · Approvals ${state.approvals.filter(x => x.status === "pending").length} pending` +
     ` · Audit ${state.audit.length} entries, chain ${auditCheck.ok ? "verified" : "BROKEN"} · Cloud ${state.cloudEnabled ? "ON (opt-in)" : "OFF"}` +
     (loadNote ? ` · ${loadNote}` : "") + (state.lastNotice ? ` · ${state.lastNotice}` : "") +
     (state.lastError ? ` · Error: ${state.lastError}` : "");
@@ -273,6 +297,23 @@ document.addEventListener("click", e => {
   if (act === "approve") approveWithBroker(id);
   if (act === "deny") dispatch({ type: "DECIDE_APPROVAL", id, decision: "denied" });
   if (act === "run-actor") runActor(id);
+  if (act === "bookmark-open") {
+    const bm = records.bookmarks.find(x => x.id === id);
+    if (!bm) { loadNote = "bookmark refused: not found"; render(); }
+    else dispatch({ type: "NAVIGATE", tabId: state.activeTabId, input: bm.url });
+  }
+  if (act === "bookmark-remove") {
+    if (state.audit.length >= SHELL_CAPS.audit) {
+      loadNote = "bookmark refused: audit limit reached; export/archive first"; render();
+    } else {
+      const r = removeBookmark(records, id);
+      if (!r.ok) { loadNote = `bookmark refused: ${r.error}`; render(); }
+      else { records = r.state; persistRecords();
+        dispatch({ type: "BOOKMARK_EVENT", event: "remove", bookmarkId: id,
+          count: records.bookmarks.length });
+        loadNote = "bookmark removed"; render(); }
+    }
+  }
   if (act === "chip") dispatch({ type: "SEND_CHAT", text: b.dataset.text });
 });
 $("new-tab").onclick = () => dispatch({ type: "NEW_TAB" });
@@ -322,6 +363,24 @@ $("export-history").onclick = () => {
     ? `history export downloaded: ${r.entries} entries, digest ${r.digest.slice(0, 12)}…`
     : `history export ready below (download unavailable): ${r.entries} entries, digest ${r.digest.slice(0, 12)}…`;
   render();
+};
+// hour-59: bookmark the active tab. Title is the hostname only, so a
+// search query (tab title "Search: …") never enters the store/export.
+// Audit-cap refusal happens before any mutation (no unaudited change).
+$("bookmark-tab").onclick = () => {
+  const tab = active();
+  if (tab.url === "about:blank") {
+    loadNote = "bookmark refused: no page loaded in active tab"; render(); return; }
+  if (state.audit.length >= SHELL_CAPS.audit) {
+    loadNote = "bookmark refused: audit limit reached; export/archive first"; render(); return; }
+  const r = addBookmark(records, { url: tab.url,
+    title: new URL(tab.url).hostname, now: Date.now() });
+  if (!r.ok) { loadNote = `bookmark refused: ${r.error}`; render(); return; }
+  if (r.deduped) { loadNote = "already bookmarked"; render(); return; }
+  records = r.state; persistRecords();
+  dispatch({ type: "BOOKMARK_EVENT", event: "add", bookmarkId: r.record.id,
+    count: records.bookmarks.length });
+  loadNote = `bookmarked ${new URL(tab.url).hostname}`; render();
 };
 $("vault-btn").onclick = () => { vaultQuery = $("vault-input").value; render(); };
 $("append-log").onclick = () => { dispatch({ type: "APPEND_BUILD_LOG", entry: { changed: $("log-changed").value } }); if (!state.lastError) $("log-changed").value = ""; };
@@ -451,10 +510,10 @@ $("verify-vault").onclick = () => {
 };
 wireVerifyFile("vault-file", "vault-verify-note", "vault", verifyVaultText);
 
-// hour-47: bookmarks verify-only import, paste or file. No dispatch,
-// no audit entry, no import: the shell has no bookmarks store, so an
-// export proves itself standalone (digest + every URL redacted +
-// redactedUrls disclosed) and no relation to live bookmarks is claimed.
+// hour-47/59: bookmarks verify-only import, paste or file. No
+// dispatch, no audit entry, no import; relation is digest equality
+// with a fresh pure export of current bookmarks (cloud OFF only —
+// with cloud ON the export gate refuses, so standalone is claimed).
 function verifyBookmarksText(text, source) {
   const note = $("bookmarks-verify-note");
   const from = source ? ` (${source})` : "";
@@ -462,7 +521,12 @@ function verifyBookmarksText(text, source) {
   if (text.length > 8_000_000) { note.textContent = `bookmarks verify refused${from}: export too large (max 8,000,000 chars)`; return; }
   const r = verifyBookmarksExport(text);
   if (!r.ok) { note.textContent = `bookmarks verify refused${from}: ${r.reason}`; return; }
-  note.textContent = `bookmarks export verified${from}: ${r.entries} entries, ${r.redactedUrls} redacted URL(s), digest ${r.digest.slice(0, 12)}… — verified standalone (shell has no bookmarks store; not imported). Nothing changed.`;
+  const cur = state.cloudEnabled ? { ok: false }
+    : buildBookmarksExport(records, Date.now());
+  const relation = cur.ok && cur.digest === r.digest
+    ? "matches current bookmarks exactly"
+    : "verified standalone; does not match current bookmarks (not imported)";
+  note.textContent = `bookmarks export verified${from}: ${r.entries} entries, ${r.redactedUrls} redacted URL(s), digest ${r.digest.slice(0, 12)}… — ${relation}. Nothing changed.`;
 }
 $("verify-bookmarks").onclick = () => {
   const text = $("bookmarks-import").value ?? "";
@@ -471,16 +535,14 @@ $("verify-bookmarks").onclick = () => {
 };
 wireVerifyFile("bookmarks-file", "bookmarks-verify-note", "bookmarks", verifyBookmarksText);
 
-// hour-58: records export, same pure pattern as audit/history export
-// (no dispatch/audit entry). Audit+history are real shell state;
-// bookmarks/vault sections are honestly empty — the shell has no
-// store, so zero entries are exported and disclosed, never invented.
-// cloudEnabled is passed truthfully: cloud ON refuses the whole
-// bundle at the core gate, never a silently partial file.
+// hour-58/59: records export, same pure pattern as audit/history
+// export (no dispatch/audit entry). Audit+history+bookmarks are real
+// state; vault section is honestly empty (no vault store yet, zero
+// entries disclosed, never invented). cloudEnabled is passed
+// truthfully: cloud ON refuses the whole bundle, never partial.
 $("export-records").onclick = () => {
   const r = buildRecordsExport(state,
-    { bookmarks: [], vault: [], cloudEnabled: state.cloudEnabled },
-    Date.now());
+    { ...records, cloudEnabled: state.cloudEnabled }, Date.now());
   if (!r.ok) { loadNote = `records export refused: ${r.reason}`; render(); return; }
   let downloaded = false;
   try {
@@ -497,7 +559,7 @@ $("export-records").onclick = () => {
 };
 
 // hour-53: records verify-only import, paste or file. No dispatch,
-// no audit entry, no import: the shell has no bookmarks/vault store,
+// no audit entry, no import: the shell has no vault store yet,
 // so a bundle proves itself standalone (bundle digest + every section
 // re-verified by its own module + one export instant) and no relation
 // to live state is claimed. Cap is the core bundle cap, not the 8M
@@ -509,7 +571,7 @@ function verifyRecordsText(text, source) {
   if (text.length > MAX_RECORDS_EXPORT_CHARS) { note.textContent = `records verify refused${from}: export too large (max ${MAX_RECORDS_EXPORT_CHARS.toLocaleString("en-US")} chars)`; return; }
   const r = verifyRecordsExport(text);
   if (!r.ok) { note.textContent = `records verify refused${from}: ${r.reason}`; return; }
-  note.textContent = `records export verified${from}: audit ${r.entries.audit}, history ${r.entries.history}, bookmarks ${r.entries.bookmarks}, vault ${r.entries.vault} entries, digest ${r.digest.slice(0, 12)}… — verified standalone (shell has no bookmarks/vault store; not imported). Nothing changed.`;
+  note.textContent = `records export verified${from}: audit ${r.entries.audit}, history ${r.entries.history}, bookmarks ${r.entries.bookmarks}, vault ${r.entries.vault} entries, digest ${r.digest.slice(0, 12)}… — verified standalone (not imported). Nothing changed.`;
 }
 $("verify-records").onclick = () => {
   const text = $("records-import").value ?? "";

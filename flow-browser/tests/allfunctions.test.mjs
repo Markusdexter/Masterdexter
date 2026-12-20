@@ -85,7 +85,7 @@ const go = (b, addr) => { b.els.address.value = addr; b.els.go.click(); };
 // ---------- PRESENCE: complete control inventory ----------
 test("presence: static control inventory is exactly the audited set", () => {
   const buttons = [...html.matchAll(/<button id="([\w-]+)"/g)].map(m => m[1]);
-  assert.deepEqual(buttons.sort(), ["append-log","archive-audit","back","cloud-toggle","dismiss-onboarding",
+  assert.deepEqual(buttons.sort(), ["append-log","archive-audit","back","bookmark-tab","cloud-toggle","dismiss-onboarding",
     "export-audit","export-history","export-records","forward","go","new-tab","palette-btn","reload","request-approval","save-page-text",
     "send","step-approve","step-ask","step-tab","vault-btn","verify-audit","verify-bookmarks","verify-history","verify-records","verify-vault"].sort());
   const inputs = [...html.matchAll(/<input id="([\w-]+)"/g)].map(m => m[1]);
@@ -102,7 +102,7 @@ test("presence: every id app.mjs looks up exists; every button id is wired", () 
   for (const id of lookups) assert.ok(html.includes(`id="${id}"`), `missing #${id}`);
   for (const m of html.matchAll(/<button id="([\w-]+)"/g))
     assert.ok(app.includes(`$("${m[1]}").onclick`), `#${m[1]} has no onclick`);
-  for (const act of ["select","close","approve","deny","chip","run-actor"])
+  for (const act of ["select","close","approve","deny","chip","run-actor","bookmark-open","bookmark-remove"])
     assert.ok(app.includes(`act === "${act}"`), `data-act ${act} unhandled`);
   const cmds = [...app.matchAll(/\{ id: "(\w+)", label:/g)].map(m => m[1]);
   assert.deepEqual(cmds, ["summarize","factcheck","compare","vault","task","log"]);
@@ -117,7 +117,7 @@ test("presence: display surfaces exist and start honest/empty", async () => {
   assert.match(b.els.insights.innerHTML, /UNVERIFIED \(not read cross-origin\)/);
   assert.equal(b.els["cloud-pill"].textContent, "LOCAL · cloud OFF · search leaves device",
     "FIXED D15: pill no longer claims PRIVATE/No cloud while search leaves device");
-  assert.match(b.els.status.textContent, /Tabs 1 · Messages 0 · Approvals 0 pending · Audit 0 entries, chain verified · Cloud OFF/);
+  assert.match(b.els.status.textContent, /Tabs 1 · Bookmarks 0 · Messages 0 · Approvals 0 pending · Audit 0 entries, chain verified · Cloud OFF/);
   assert.match(b.els["build-log-entries"].innerHTML, /fileonlyneedleXYZ/, "BUILD-LOG.md fetch rendered");
   assert.match(b.els.audit.innerHTML, /No audit entries yet/);
 });
@@ -1497,7 +1497,7 @@ test("hour-58 records export UI: pure, honest empty sections, no leak", async ()
   b.els.send.click();
   assert.ok(b.els["export-records"], "export button exists");
   assert.ok(b.els["records-export"], "fallback textarea exists");
-  assert.match(html, /no bookmarks\/vault store/i, "empty sections disclosed");
+  assert.match(html, /no vault store/i, "vault empty section disclosed");
   const before = JSON.stringify(b.state());
   b.els["export-records"].click();
   const text = b.els["records-export"].value;
@@ -1527,4 +1527,64 @@ test("hour-58 records export UI: pure, honest empty sections, no leak", async ()
   b.els["export-records"].click();
   assert.equal(b.els["records-export"].value, "", "no partial bundle");
   assert.match(b.els.status.textContent, /records export refused/i);
+});
+
+// hour-59: bookmarks store wiring — real persisted store, audited by
+// id only, records export carries real bookmarks (vault still empty).
+test("hour-59 bookmarks store: add/dedupe/open/remove, persisted, no leak", async () => {
+  const { verifyRecordsExport } = await import("../src/records.mjs");
+  const b = await boot();
+  assert.ok(b.els["bookmark-tab"], "bookmark button exists");
+  assert.match(b.els["bookmarks-list"].innerHTML, /No bookmarks yet/);
+  b.els["bookmark-tab"].click(); // about:blank refused
+  assert.match(b.els.status.textContent, /bookmark refused/i);
+  assert.match(b.els["bookmarks-list"].innerHTML, /No bookmarks yet/);
+  go(b, "https://example.com/page?token=SEKRET59&keep=1");
+  b.els["bookmark-tab"].click();
+  assert.match(b.els["bookmarks-list"].innerHTML, /example\.com/);
+  assert.ok(!b.els["bookmarks-list"].innerHTML.includes("SEKRET59"));
+  const recRaw = b.storage.get("flow-browser-records-v1");
+  assert.ok(recRaw && !recRaw.includes("SEKRET59"), "persisted, secret absent");
+  const rec = JSON.parse(JSON.parse(recRaw).body);
+  assert.equal(rec.bookmarks.length, 1);
+  assert.equal(rec.bookmarks[0].url, "https://example.com/page?keep=1");
+  assert.equal(rec.bookmarks[0].title, "example.com");
+  const audit1 = b.state().audit;
+  assert.ok(audit1.some(a => a.kind === "bookmark-add"
+    && a.detail === rec.bookmarks[0].id), "audited by id only");
+  // Navigate audit holds origin+path by D15 design; the bookmark
+  // entry itself must carry id/count only, never URL or title.
+  const bmEntry = audit1.find(a => a.kind === "bookmark-add");
+  assert.ok(!JSON.stringify(bmEntry).includes("example.com"),
+    "bookmark URL/title never in bookmark audit entry");
+  // Dedupe: no second record, no fabricated audit entry.
+  b.els["bookmark-tab"].click();
+  assert.match(b.els.status.textContent, /already bookmarked/i);
+  assert.equal(JSON.parse(JSON.parse(b.storage.get("flow-browser-records-v1")).body).bookmarks.length, 1);
+  assert.equal(b.state().audit.length, audit1.length);
+  // Records export carries the real bookmark; vault honestly empty.
+  b.els["export-records"].click();
+  const body = JSON.parse(b.els["records-export"].value);
+  assert.equal(body.entries.bookmarks, 1);
+  assert.equal(body.entries.vault, 0);
+  assert.ok(!b.els["records-export"].value.includes("SEKRET59"));
+  assert.equal(verifyRecordsExport(b.els["records-export"].value).ok, true);
+  // Reload: same storage, bookmark survives.
+  const b2 = await boot({ storage: b.storage });
+  assert.match(b2.els["bookmarks-list"].innerHTML, /example\.com/);
+  // Open from store by id, then remove (audited).
+  go(b2, "https://other.example/");
+  b2.clickAct("bookmark-open", { id: rec.bookmarks[0].id });
+  assert.equal(b2.state().tabs[0].url, "https://example.com/page?keep=1");
+  b2.clickAct("bookmark-remove", { id: rec.bookmarks[0].id });
+  assert.match(b2.els["bookmarks-list"].innerHTML, /No bookmarks yet/);
+  assert.ok(b2.state().audit.some(a => a.kind === "bookmark-remove"));
+  b2.clickAct("bookmark-remove", { id: rec.bookmarks[0].id });
+  assert.match(b2.els.status.textContent, /bookmark refused/i);
+  // Corrupt records envelope: refused whole, honest empty + note.
+  const bad = new Map(b.storage);
+  bad.set("flow-browser-records-v1", "{\"version\":1,\"hash\":\"x\",\"body\":\"{}\"}");
+  const b3 = await boot({ storage: bad });
+  assert.match(b3.els["bookmarks-list"].innerHTML, /No bookmarks yet/);
+  assert.match(b3.els.status.textContent, /records.*refusing/i);
 });

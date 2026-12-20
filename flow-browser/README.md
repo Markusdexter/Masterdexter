@@ -61,15 +61,18 @@ text or titles — digest-verified, verify refuses content fields even
 with a recomputed digest. Vault verify (hour-43) checks a saved vault
 export pasted or file-picked (size refused before reading) standalone
 — verify-only, never imported, no live-vault relation claimed.
-Bookmarks export (hour-45, core only: shell has no bookmarks store
-yet) exports user-curated url+title re-redacted (userinfo/sensitive
+Bookmarks store (hour-59) bookmarks the active tab into a local
+persisted records envelope (corrupt refused whole; title is the
+hostname so search queries never enter it; add/remove audited by id
+only, URL/title never in audit; dedupe is a no-op). Bookmarks
+export (hour-45) exports user-curated url+title re-redacted (userinfo/sensitive
 params/fragment stripped, redacted count disclosed+digested,
 URL-like titles collapsed to hostname), digest-verified; verify
 refuses secret-bearing URLs/extra fields/duplicates even with a
 recomputed digest. Bookmarks verify (hour-47) checks a saved
 bookmarks export pasted or file-picked (size refused before reading)
-standalone and discloses the redacted-URL count — verify-only, never
-imported, no live-bookmarks relation claimed; the count is
+and discloses the redacted-URL count plus its relation to current
+bookmarks — verify-only, never imported; the count is
 exporter-asserted and digest-covered, not independently provable.
 Records export-all (hour-49 core, hour-58 export button) bundles
 the audit, history, bookmarks and vault-metadata section exports into
@@ -80,8 +83,9 @@ with recomputed digests. Records verify (hour-53) checks a saved
 bundle pasted or file-picked (bundle-size cap refused before
 reading) standalone and discloses per-section entry counts —
 verify-only, never imported, no live-state relation claimed. The
-shell has no bookmarks/vault store, so the export button writes
-those sections honestly empty (0 entries, disclosed in the UI);
+shell has no vault store yet, so the export button writes that
+section honestly empty (0 entries, disclosed in the UI) while
+bookmarks are the real store;
 cloud ON refuses the whole bundle, never a partial file. Digest
 is tamper-evidence, not a signature.
 Verify pasted

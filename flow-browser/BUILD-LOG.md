@@ -1188,3 +1188,37 @@ status: WARN
 - Next hour-59: push read-back; then vault/bookmarks store wiring
   or audit/history export-all parity by queue.
 status: WARN
+
+## hour-59 bookmarks store wiring — claimed 2026-12-20 09:00 CET
+Files: src/app.mjs, src/core.mjs (BOOKMARK_EVENT audit), index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md. HARD:
+real store (existing pure history.mjs records, separate persisted
+envelope, corrupt refused whole); bookmark active tab only (http/https,
+about:blank refused, dedupe no-op no audit); title=hostname (search
+query never in title); add/remove audited by id only (URL/title never
+in audit), audit-cap refuses before mutation; open navigates via
+NAVIGATE from store lookup by id; records export carries real
+bookmarks, vault still honestly empty, cloud ON refuses whole;
+branch-only batch push after, no main without per-action; WARN stays.
+Baseline re-measured 173/173 at hour-59 start. rustc/cargo/ollama/
+llama-cli absent (measured).
+status: WARN
+- RED first: hour-59 test failed (no bookmark button).
+- Fix: bookmark-tab/bookmarks-list, records store persisted +
+  corrupt-refused, core BOOKMARK_EVENT id-only audit, records export
+  real bookmarks, bookmarks verify relation.
+- GREEN: hour-59 1/1 (blank refused, secret absent from store/list/
+  export, dedupe no audit, reload persists, open/remove, corrupt
+  refused); inventory/status pins updated deliberately. Adversarial
+  probe: forged BOOKMARK_EVENT event/id/count refused, valid accepted.
+  Full suite 174/174 x2.
+- Residual: no vault store yet (vault section honestly empty);
+  bookmark title is hostname only (no page-title capture). Tauri/Rust
+  + local AI absent (measured), Windows WebView2 = Manager PC retest.
+  WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, main 89c13e08 verified unchanged,
+  branch head 91ddc3ee verified, stage sync + secret grep clean, no
+  main without per-action approval).
+- Next hour-60: push read-back; then vault store wiring by queue.
+status: WARN
