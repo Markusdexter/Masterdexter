@@ -89,7 +89,10 @@
     <div class="row"><button id="verify-bookmarks">Verify pasted bookmarks export</button>
     <label>or verify a saved export file <input id="bookmarks-file" type="file" accept=".json,application/json"></label></div>
     <p id="bookmarks-verify-note" class="muted">Verification checks the digest, that every URL is redacted, and discloses how many URLs were redacted at export. The shell has no bookmarks store, so this is standalone verification only. It changes nothing.</p>
-    <h3>Records Bundle Verify</h3>
+    <h3>Records Bundle Export + Verify</h3>
+    <div class="row"><button id="export-records">Export records bundle (JSON download)</button></div>
+    <p class="muted">One file with audit + tab history at one export instant. The shell has no bookmarks/vault store, so those sections export honestly empty (0 entries) — nothing is fabricated. Full history URLs are included (credentials/sensitive parameters stripped); keep the file private. Exporting changes nothing.</p>
+    <textarea id="records-export" rows="3" readonly placeholder="Records bundle text appears here only if download is unavailable"></textarea>
     <textarea id="records-import" rows="3" placeholder="Paste a saved records bundle here to verify it (verify-only: never imported; audit + history + bookmarks + vault metadata)"></textarea>
     <div class="row"><button id="verify-records">Verify pasted records bundle</button>
     <label>or verify a saved export file <input id="records-file" type="file" accept=".json,application/json"></label></div>

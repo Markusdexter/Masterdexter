@@ -1,7 +1,7 @@
 import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, verifyAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS, classifySensitiveAction, buildHistoryExport, verifyHistoryExport } from "./core.mjs";
 import { verifyVaultExport } from "./vault.mjs";
 import { verifyBookmarksExport } from "./history.mjs";
-import { verifyRecordsExport, MAX_RECORDS_EXPORT_CHARS } from "./records.mjs";
+import { buildRecordsExport, verifyRecordsExport, MAX_RECORDS_EXPORT_CHARS } from "./records.mjs";
 import { createActorLease, requestApproval, decideApproval, executeAction, revokeLease } from "./actor.mjs";
 
 const KEY = "flow-browser-state-v1";
@@ -470,6 +470,31 @@ $("verify-bookmarks").onclick = () => {
   verifyBookmarksText(text, "");
 };
 wireVerifyFile("bookmarks-file", "bookmarks-verify-note", "bookmarks", verifyBookmarksText);
+
+// hour-58: records export, same pure pattern as audit/history export
+// (no dispatch/audit entry). Audit+history are real shell state;
+// bookmarks/vault sections are honestly empty — the shell has no
+// store, so zero entries are exported and disclosed, never invented.
+// cloudEnabled is passed truthfully: cloud ON refuses the whole
+// bundle at the core gate, never a silently partial file.
+$("export-records").onclick = () => {
+  const r = buildRecordsExport(state,
+    { bookmarks: [], vault: [], cloudEnabled: state.cloudEnabled },
+    Date.now());
+  if (!r.ok) { loadNote = `records export refused: ${r.reason}`; render(); return; }
+  let downloaded = false;
+  try {
+    const a = document.createElement?.("a");
+    if (a && globalThis.URL?.createObjectURL && globalThis.Blob) {
+      a.href = URL.createObjectURL(new Blob([r.text], { type: "application/json" }));
+      a.download = "flow-browser-records-bundle.json";
+      a.click(); downloaded = true;
+    }
+  } catch { downloaded = false; }
+  if (!downloaded) $("records-export").value = r.text;
+  loadNote = `records export ${downloaded ? "downloaded" : "ready below (download unavailable)"}: audit ${r.entries.audit}, history ${r.entries.history}, bookmarks ${r.entries.bookmarks}, vault ${r.entries.vault} entries, digest ${r.digest.slice(0, 12)}…`;
+  render();
+};
 
 // hour-53: records verify-only import, paste or file. No dispatch,
 // no audit entry, no import: the shell has no bookmarks/vault store,

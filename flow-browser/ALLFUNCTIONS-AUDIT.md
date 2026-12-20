@@ -327,3 +327,14 @@ no secret/vault-content leak into note. Baseline 171/171, suite
 (digest is tamper-evidence, not a signature; records export still
 has no UI button; Tauri/Rust + local AI absent, Manager PC retest
 deciding).
+
+## hour-58 records export UI (2026-12-20 08:00 CET)
+export-records button + records-export fallback textarea; pure
+buildRecordsExport over real audit/history, bookmarks/vault honestly
+empty (no store, disclosed, never fabricated), cloudEnabled passed
+truthfully so cloud ON refuses whole bundle. No dispatch/audit,
+state byte-identical; secret/page-text/chat leak absent; round-trips
+through hour-53 verify UI; tamper refused. Baseline 172/172, suite
+173/173 x2 (see BUILD-LOG). Pinned by hour-58 test. WARN stays
+(digest is tamper-evidence, not a signature; Tauri/Rust + local AI
+absent, Manager PC retest deciding).

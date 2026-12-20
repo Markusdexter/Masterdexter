@@ -86,12 +86,12 @@ const go = (b, addr) => { b.els.address.value = addr; b.els.go.click(); };
 test("presence: static control inventory is exactly the audited set", () => {
   const buttons = [...html.matchAll(/<button id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(buttons.sort(), ["append-log","archive-audit","back","cloud-toggle","dismiss-onboarding",
-    "export-audit","export-history","forward","go","new-tab","palette-btn","reload","request-approval","save-page-text",
+    "export-audit","export-history","export-records","forward","go","new-tab","palette-btn","reload","request-approval","save-page-text",
     "send","step-approve","step-ask","step-tab","vault-btn","verify-audit","verify-bookmarks","verify-history","verify-records","verify-vault"].sort());
   const inputs = [...html.matchAll(/<input id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(inputs.sort(), ["address","approval-action","approval-detail","audit-file","bookmarks-file","history-file",
     "chat-input","log-changed","palette-input","records-file","vault-file","vault-input"].sort());
-  assert.deepEqual([...html.matchAll(/<textarea id="([\w-]+)"/g)].map(m => m[1]), ["page-text","approval-plan","vault-import","bookmarks-import","records-import","history-export","history-import","audit-export","audit-import"]);
+  assert.deepEqual([...html.matchAll(/<textarea id="([\w-]+)"/g)].map(m => m[1]), ["page-text","approval-plan","vault-import","bookmarks-import","records-export","records-import","history-export","history-import","audit-export","audit-import"]);
   const chips = [...html.matchAll(/data-act="chip" data-text="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(chips, ["Summarize this tab","Fact-check this page","Compare tabs","Explain like I'm new"]);
 });
@@ -1481,4 +1481,50 @@ test("hour-53 records verify UI: verify-only paste/file, forgery/refusals", asyn
   assert.match(note(), /refused/i);
   assert.equal(JSON.stringify(b.state()), before,
     "file verify mutates nothing");
+});
+
+// hour-58: records export UI — pure bundle download/fallback.
+// Audit+history are real shell state; bookmarks/vault sections are
+// honestly empty (shell has no store, disclosed, never fabricated).
+// No dispatch/audit; cloud ON refuses whole bundle via core gate.
+test("hour-58 records export UI: pure, honest empty sections, no leak", async () => {
+  const { verifyRecordsExport } = await import("../src/records.mjs");
+  const b = await boot();
+  go(b, "https://example.com/page?token=SEKRET58&keep=1");
+  b.els["page-text"].value = "PAGETEXT58 words";
+  b.els["save-page-text"].click();
+  b.els["chat-input"].value = "CHAT58 hello";
+  b.els.send.click();
+  assert.ok(b.els["export-records"], "export button exists");
+  assert.ok(b.els["records-export"], "fallback textarea exists");
+  assert.match(html, /no bookmarks\/vault store/i, "empty sections disclosed");
+  const before = JSON.stringify(b.state());
+  b.els["export-records"].click();
+  const text = b.els["records-export"].value;
+  const body = JSON.parse(text);
+  assert.equal(body.format, "flow-browser-records-export");
+  assert.equal(body.entries.bookmarks, 0, "bookmarks honestly empty");
+  assert.equal(body.entries.vault, 0, "vault honestly empty");
+  assert.ok(body.entries.audit >= 1 && body.entries.history >= 1);
+  for (const leak of ["SEKRET58", "PAGETEXT58", "CHAT58"])
+    assert.ok(!text.includes(leak), `leak: ${leak}`);
+  assert.equal(JSON.stringify(b.state()), before, "export mutates nothing");
+  assert.match(b.els.status.textContent, /records export/i);
+  assert.match(b.els.status.textContent, /bookmarks 0/);
+  const v = verifyRecordsExport(text);
+  assert.equal(v.ok, true, v.reason);
+  assert.deepEqual(v.entries, body.entries);
+  assert.equal(verifyRecordsExport(text.replace("example.com", "evil.example")).ok,
+    false, "tamper refused");
+  // Round-trip through the hour-53 verify UI in the same shell.
+  b.els["records-import"].value = text;
+  b.els["verify-records"].click();
+  assert.match(b.els["records-verify-note"].textContent, /verified/i);
+  assert.equal(JSON.stringify(b.state()), before);
+  // Cloud ON: core gate refuses whole bundle, no partial file.
+  b.els["cloud-toggle"].click();
+  b.els["records-export"].value = "";
+  b.els["export-records"].click();
+  assert.equal(b.els["records-export"].value, "", "no partial bundle");
+  assert.match(b.els.status.textContent, /records export refused/i);
 });

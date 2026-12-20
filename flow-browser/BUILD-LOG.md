@@ -1157,3 +1157,34 @@ status: WARN
 - Next hour-54: push read-back; then records export UI button or
   vault/bookmarks store wiring by queue.
 status: WARN
+
+## hour-58 records export UI — claimed 2026-12-20 08:00 CET
+Files: src/app.mjs, index.html, tests/allfunctions.test.mjs,
+README.md, ALLFUNCTIONS-AUDIT.md. HARD: pure export (no dispatch/
+audit, state byte-identical); audit+history real, bookmarks/vault
+honestly empty 0 (shell has no store, disclosed, never fabricated);
+cloudEnabled truthful (cloud ON refuses whole bundle, no partial);
+secret/page-text/chat never in file; branch-only batch push after
+(incl. blocked hours28/31/35/39/43/45/47/49/53), no main without
+per-action; WARN stays. Hours 54-57 left no log entry; baseline
+re-measured 172/172 at hour-58 start. rustc/cargo/ollama/llama-cli
+absent (measured).
+status: WARN
+- RED first: hour-58 test failed (no export button).
+- Fix: export-records/records-export; download + textarea fallback,
+  per-section counts + digest in status note.
+- GREEN: hour-58 1/1 (honest zeros, leak absent, state identical,
+  verify round-trip, tamper refused, cloud-ON refused no partial);
+  inventory pin updated deliberately. Adversarial probe: empty-shell
+  bundle verifies, cloud-on/entries-lie-recomputed/null refused.
+  Full suite 173/173 x2.
+- Residual: digest is tamper-evidence, not a signature; shell still
+  has no bookmarks/vault store. Tauri/Rust + local AI absent
+  (measured), Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. blocked batches, main 89c13e08
+  to re-verify, stage sync + secret grep first, no main without
+  per-action approval).
+- Next hour-59: push read-back; then vault/bookmarks store wiring
+  or audit/history export-all parity by queue.
+status: WARN

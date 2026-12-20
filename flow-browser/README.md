@@ -71,7 +71,7 @@ bookmarks export pasted or file-picked (size refused before reading)
 standalone and discloses the redacted-URL count — verify-only, never
 imported, no live-bookmarks relation claimed; the count is
 exporter-asserted and digest-covered, not independently provable.
-Records export-all (hour-49, core only: no export button yet) bundles
+Records export-all (hour-49 core, hour-58 export button) bundles
 the audit, history, bookmarks and vault-metadata section exports into
 one file, all-or-nothing at one export instant; verify re-checks
 every section with its own verifier plus bundle entries/digest, so
@@ -79,7 +79,10 @@ missing/extra/stale sections and section forgery are refused even
 with recomputed digests. Records verify (hour-53) checks a saved
 bundle pasted or file-picked (bundle-size cap refused before
 reading) standalone and discloses per-section entry counts —
-verify-only, never imported, no live-state relation claimed. Digest
+verify-only, never imported, no live-state relation claimed. The
+shell has no bookmarks/vault store, so the export button writes
+those sections honestly empty (0 entries, disclosed in the UI);
+cloud ON refuses the whole bundle, never a partial file. Digest
 is tamper-evidence, not a signature.
 Verify pasted
 or file-picked export (hour-26/28; file size refused before reading)
