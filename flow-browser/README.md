@@ -48,19 +48,32 @@ local-AI limits, URL policy.
   digest; tamper/truncation detectable), and archive only replaces
   exactly the exported head+count, seeding the new chain with that
   anchor. The shell cannot prove the download was saved — archiving is
-  the user's assertion they kept it, labelled in the UI. History export (hour-31) downloads tab-history URLs only (no page
-text/messages/approvals/audit), re-redacted at export, digest-
-verified; full URLs include search queries, labelled in the UI.
-History verify (hour-35) checks a saved history export pasted or
-file-picked (digest + every URL redacted, size refused before
-reading) and states its relation to current tab history —
-verify-only, never imported or restored. Vault export (hour-39, core
-only: the shell has no vault store yet) is redacted
+  the user's assertion they kept it, labelled in the UI. History export (hour-31/67) downloads history records only (URL,
+hostname title, visit count, first/last visited; no page text/
+messages/approvals/audit), re-redacted at export, digest-verified;
+full URLs include search queries, labelled in the UI. Older
+tab-history exports are refused by verify (format break, hour-67).
+History store (hour-63) records each successful navigation into the
+persisted records envelope (title is the hostname; credentials,
+sensitive parameters and fragments never stored; search queries remain
+in search URLs like tab history; back/forward do not count as new
+visits). The History list opens/removes records and clears all records
+(tab back/forward history untouched); remove/clear are audited by id
+only, visits add no audit entry beyond the navigate entry, and Vault
+Search includes real history records, and the history export +
+records-bundle history section carry these records (hour-67).
+History verify (hour-35/67) checks a saved history-records export
+pasted or file-picked (digest + every URL redacted, size refused
+before reading) and states its relation to current history records —
+verify-only, never imported or restored. Vault notes store (hour-60) saves local notes into the
+persisted records envelope (injection lines stripped, add/remove
+audited by id only, dedupe no-op, searchable in Vault Search).
+Vault export (hour-39) is redacted
 metadata only — id/kind/createdAt/title+text lengths, never record
 text or titles — digest-verified, verify refuses content fields even
 with a recomputed digest. Vault verify (hour-43) checks a saved vault
-export pasted or file-picked (size refused before reading) standalone
-— verify-only, never imported, no live-vault relation claimed.
+export pasted or file-picked (size refused before reading)
+— verify-only, never imported; states relation to current vault notes.
 Bookmarks store (hour-59) bookmarks the active tab into a local
 persisted records envelope (corrupt refused whole; title is the
 hostname so search queries never enter it; add/remove audited by id
@@ -74,18 +87,20 @@ bookmarks export pasted or file-picked (size refused before reading)
 and discloses the redacted-URL count plus its relation to current
 bookmarks — verify-only, never imported; the count is
 exporter-asserted and digest-covered, not independently provable.
-Records export-all (hour-49 core, hour-58 export button) bundles
-the audit, history, bookmarks and vault-metadata section exports into
+Records export-all (hour-49 core, hour-58 export button, hour-81
+v2) bundles the audit, history, bookmarks, vault-metadata and
+download-plans (planned only, never downloaded) section exports into
 one file, all-or-nothing at one export instant; verify re-checks
 every section with its own verifier plus bundle entries/digest, so
 missing/extra/stale sections and section forgery are refused even
 with recomputed digests. Records verify (hour-53) checks a saved
 bundle pasted or file-picked (bundle-size cap refused before
 reading) standalone and discloses per-section entry counts —
-verify-only, never imported, no live-state relation claimed. The
-shell has no vault store yet, so the export button writes that
-section honestly empty (0 entries, disclosed in the UI) while
-bookmarks are the real store;
+verify-only, never imported, no live-state relation claimed; legacy
+v1 bundles (no download-plans section) still verify and are labelled
+as such. The
+bookmarks and vault metadata are the real stores (vault text/titles
+never in the file);
 cloud ON refuses the whole bundle, never a partial file. Digest
 is tamper-evidence, not a signature.
 Verify pasted
@@ -110,8 +125,53 @@ or restored into live evidence. Sensitive-action
   to DuckDuckGo regardless of the toggle — the pill, address placeholder
   and a send-time notice all say so, and the audit/approval/chat records
   store origin+path only, never the search query. The search URL itself
-  persists in local tab history like ordinary browser history; there is
-  no private/no-history mode yet.
+  persists in local tab history like ordinary browser history.
+  Private (no-history) mode (hour-69) is a memory-only session:
+  while ON, navigations record no history visit and no shell state
+  is persisted (tab URLs, search queries, audit, messages, page
+  text stay in memory), saved-records changes and all exports are
+  refused, and exiting or reloading discards the session and
+  restores the pre-private state. It does not hide browsing from
+  sites or the network — searches still leave the device, and the
+  pill/status say so.
+  Per-tab private tabs (hour-83): "+ Private tab" opens a memory-only
+  tab beside normal tabs. It never enters shell state, so its
+  navigations record no history visit, audit entry or persisted tab;
+  closing it, reloading, or toggling global Private discards it.
+  Normal tabs keep recording beside it. While a private tab is
+  active, chat, page-text save, approvals, bookmarks, vault, history
+  changes, download plans and exports are refused; private search
+  titles never carry the query, and searches still leave the device.
+  Cap 20 private tabs, no silent eviction.
+  Reopen closed tab (hour-85): closing a normal tab keeps its
+  address + back/forward history in a memory-only stack (max 10;
+  discarding the oldest is shown, never silent) and "Reopen closed
+  tab (n)" restores it as a new tab with working back/forward.
+  Page text and title are never kept or restored (title is
+  recomputed; a restored search tab is just "Search"). Private tabs
+  and tabs closed in Private mode never enter the stack, reopening
+  is refused while private, a restore records no history visit, and
+  reloading clears the stack.
+  Downloads (hour-73): framed pages are sandboxed without downloads,
+  so direct navigation to a known non-renderable download extension
+  (.zip/.msi/.dmg/…) is refused with the reason shown instead of a
+  silent blank frame; renderable types (pdf/html/images) still frame,
+  and the frame status labels in-page downloads blocked. Extension
+  heuristic only — the server decides by Content-Disposition/MIME,
+  so extension-less in-page downloads remain sandbox-blocked, and
+  only this shell's own exports download. Download plans (hour-77)
+  queue a download-extension address locally (credentials/sensitive
+  parameters/fragment never stored; cap 200, duplicate refused,
+  private-mode add/remove refused, audit by id only) for a future
+  native shell, which must re-confirm before fetching — planned is
+  not downloaded, nothing is fetched or checked, and there is still
+  no download manager. Download plan export/verify (hour-79): pure
+  self-verifying JSON export (URLs re-redacted, redacted count
+  disclosed in the digest, status stays "planned") and verify-only
+  paste/file check that refuses secret/fragment/extra-field/
+  duplicate/"downloaded" forgery even with a recomputed digest and
+  states how the file relates to current plans; nothing is imported,
+  and export is refused in Private mode.
 - No Tauri binary proof: rustc/cargo absent on the build machine,
   `src-tauri/` scaffold is UNVERIFIED and uncompiled.
 - No local model (llama.cpp/Ollama) wired; sidebar says so instead of

@@ -1,6 +1,7 @@
-// Records export-all bundle (hour-49): one user-initiated file carrying
-// the four existing section exports — audit chain, tab history,
-// bookmarks, vault redacted metadata — each built and re-verified by
+// Records export-all bundle (hour-49, hour-81 v2): one user-initiated
+// file carrying the section exports — audit chain, history records,
+// bookmarks, vault redacted metadata, download plans (planned only,
+// never downloaded) — each built and re-verified by
 // its own module, so every section keeps its redaction/forgery rules
 // (vault text/titles and URL secrets never enter the bundle). Pure: no
 // mutation, dispatch or audit, so exporting cannot stale anything.
@@ -8,35 +9,40 @@
 // a silently partial file. Every section must carry the bundle's
 // exportedAt, so sections from different instants cannot be mixed.
 // Honest limit: digests are tamper-evidence, not signatures.
-import { buildHistoryExport, verifyHistoryExport, sha256Hex } from "./core.mjs";
+import { sha256Hex } from "./core.mjs";
 import { buildAuditExport, verifyAuditExport } from "./audit.mjs";
-import { buildBookmarksExport, verifyBookmarksExport } from "./history.mjs";
+import { buildBookmarksExport, verifyBookmarksExport,
+  buildHistoryRecordsExport, verifyHistoryRecordsExport } from "./history.mjs";
 import { buildVaultExport, verifyVaultExport } from "./vault.mjs";
+import { buildDownloadPlansExport, verifyDownloadPlansExport, createDownloadPlans } from "./downloads.mjs";
 
-const SECTIONS = ["audit", "history", "bookmarks", "vault"];
-const VERIFIERS = { audit: verifyAuditExport, history: verifyHistoryExport,
-  bookmarks: verifyBookmarksExport, vault: verifyVaultExport };
+const SECTIONS_V1 = ["audit", "history", "bookmarks", "vault"];
+const SECTIONS = [...SECTIONS_V1, "downloads"];
+const VERIFIERS = { audit: verifyAuditExport, history: verifyHistoryRecordsExport,
+  bookmarks: verifyBookmarksExport, vault: verifyVaultExport,
+  downloads: verifyDownloadPlansExport };
 export const MAX_RECORDS_EXPORT_CHARS = 32_000_000;
 const bundleDigest = (entries, sections) =>
   sha256Hex(JSON.stringify({ entries, sections }));
 
-export function buildRecordsExport(shell, records, now) {
+export function buildRecordsExport(shell, records, now, downloadPlans = createDownloadPlans()) {
   if (!shell || typeof shell !== "object" || !Array.isArray(shell.audit)
       || !records || typeof records !== "object")
     return { ok: false, reason: "shell/records state invalid, refusing export" };
   if (!Number.isFinite(now) || now < 0)
     return { ok: false, reason: "export timestamp must be finite" };
   const built = { audit: buildAuditExport(shell.audit, now),
-    history: buildHistoryExport(shell, now),
+    history: buildHistoryRecordsExport(records, now),
     bookmarks: buildBookmarksExport(records, now),
-    vault: buildVaultExport(records, now) };
+    vault: buildVaultExport(records, now),
+    downloads: buildDownloadPlansExport(downloadPlans, now) };
   for (const name of SECTIONS)
     if (!built[name].ok)
       return { ok: false, reason: `${name} section refused: ${built[name].reason}` };
   const sections = Object.fromEntries(SECTIONS.map(n =>
     [n, JSON.parse(built[n].text)]));
   const entries = Object.fromEntries(SECTIONS.map(n => [n, built[n].entries]));
-  const body = { format: "flow-browser-records-export", version: 1,
+  const body = { format: "flow-browser-records-export", version: 2,
     exportedAt: now, entries, digest: bundleDigest(entries, sections),
     sections };
   return { ok: true, entries, digest: body.digest,
@@ -49,7 +55,8 @@ export function verifyRecordsExport(text) {
   let body;
   try { body = JSON.parse(text); } catch { return { ok: false, reason: "export is not JSON" }; }
   if (!body || typeof body !== "object" || Array.isArray(body)
-      || body.format !== "flow-browser-records-export" || body.version !== 1
+      || body.format !== "flow-browser-records-export"
+      || (body.version !== 1 && body.version !== 2)
       || !Number.isFinite(body.exportedAt) || body.exportedAt < 0
       || typeof body.digest !== "string"
       || !body.entries || typeof body.entries !== "object"
@@ -59,11 +66,13 @@ export function verifyRecordsExport(text) {
       || Object.keys(body).sort().join(",") !==
         "digest,entries,exportedAt,format,sections,version"
       || Object.keys(body.entries).sort().join(",") !==
-        "audit,bookmarks,history,vault"
+        (body.version === 1 ? "audit,bookmarks,history,vault"
+          : "audit,bookmarks,downloads,history,vault")
       || Object.keys(body.sections).sort().join(",") !==
-        "audit,bookmarks,history,vault")
+        (body.version === 1 ? "audit,bookmarks,history,vault"
+          : "audit,bookmarks,downloads,history,vault"))
     return { ok: false, reason: "export shape malformed" };
-  for (const name of SECTIONS) {
+  for (const name of body.version === 1 ? SECTIONS_V1 : SECTIONS) {
     const section = body.sections[name];
     if (!section || typeof section !== "object" || Array.isArray(section)
         || section.exportedAt !== body.exportedAt)

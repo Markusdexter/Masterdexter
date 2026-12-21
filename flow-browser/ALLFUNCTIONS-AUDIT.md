@@ -352,3 +352,157 @@ empty, cloud ON refuses whole); bookmarks verify states relation to
 current bookmarks. Baseline 173/173, suite 174/174 x2 (see
 BUILD-LOG). Pinned by hour-59 test. WARN stays (no vault store yet;
 Tauri/Rust + local AI absent, Manager PC retest deciding).
+
+## hour-60 vault store wiring (2026-12-20 10:00 CET)
+vault-note-title/vault-note-text/save-vault-note + vault-list
+(remove data-act); notes saved via pure addVaultRecord into the
+persisted records envelope (injection lines stripped, escaped
+render, dedupe no-op with no fabricated audit, corrupt envelope
+refused whole). Add/remove audited by vault id only via core
+VAULT_EVENT (forged event/id/count refused; title/text never in
+audit), audit-cap refuses before mutation. Vault Search includes
+real vault notes; records bundle carries vault metadata only
+(text/title absent, verified); vault verify states relation to
+current vault. Baseline 174/174, suite 175/175 x2 (see BUILD-LOG).
+Pinned by hour-60 test. WARN stays (digest is tamper-evidence, not
+a signature; Tauri/Rust + local AI absent, Manager PC retest deciding).
+
+## hour-63 history store wiring (2026-12-20 13:00 CET)
+recordVisit on successful NAVIGATE only, via one navigate() path for
+Go/bookmark-open/history-open; failed navigation and about:blank
+record nothing, back/forward do not count as new visits. Title is
+the hostname (search query never becomes title); stored URL is the
+credential/sensitive-param-stripped tab URL with fragment cut.
+history-list (recent first, 50 shown + omitted count, visit counts,
+open/remove data-act) + clear-history; remove/clear audited by id
+only via core HISTORY_EVENT (forged event/id/count refused 8/8
+probe), empty clear/second remove refused with no fabricated audit,
+audit-cap refuses before mutation. Vault Search includes real
+history; status shows History count. Baseline 175/175, suite
+176/176 (see BUILD-LOG). Pinned by hour-63 test. WARN stays
+(history export/bundle section now history records, hour-67;
+no private/no-history mode; Tauri/Rust + local AI absent, Manager
+PC retest deciding).
+
+## hour-67 history-records export (2026-12-20 17:00 CET)
+Standalone export + records-bundle history section carry the real
+history store (visitCount/timestamps), pure, re-redacted, id
+recomputed from exported URL, cloud-ON refused whole; verify
+refuses secret/extra-field/duplicate forgery and the old
+tab-history format. Suite 177/177. Residual: no private/no-history
+mode; redactedUrls is digest-covered disclosure, not standalone-
+verifiable (same as bookmarks); Tauri/Rust/local AI absent.
+
+## hour-69 private/no-history mode (2026-12-20 19:00 CET)
+Header private-toggle + private-pill. Memory-only session: flag and
+pre-private snapshot never persisted (reload while ON returns to
+pre-private state); navigate records no visit, dispatch persists no
+shell state, saved-records mutations (bookmark/vault/history
+remove/clear) and all exports/archive refused while ON; exit
+restores the snapshot whole and clears drafts/tokens/queries so no
+later persist leaks the session. Searches still leave the device,
+labelled in pill/status/note — no invisibility claim. Pinned by
+hour-69 test (byte-identical envelopes while ON, adversarial
+page-text/approval/log/cloud surfaces, reload + exit + resumed
+recording leak checks). Suite 178/178. WARN stays (Tauri/Rust +
+local AI absent, Manager PC retest deciding).
+
+## hour-73 downloads refusal surface (2026-12-20 23:00 CET)
+Pure downloadRefusalFor (urlpolicy): http/https path ending in a
+known non-renderable download extension only; query/fragment
+mentions, renderable types (pdf/html/images) and searches never
+refused; result carries extension only, never URL/credentials/query.
+Core NAVIGATE refuses with no mutation/audit/history; BACK/FORWARD
+onto a legacy download URL refused, position kept; a legacy tab
+currently on one renders the refusal, never an iframe. Sandbox
+still has no allow-downloads and frame status labels in-page
+downloads blocked; only shell exports download. Hours 70-72 left
+no log entry; baseline re-measured 178/178 at hour-73 start.
+Adversarial probe: encoded-dot/trailing-space/dotfile forms not
+refused (residual named: server may decode; sandbox still blocks
+the download itself, frame label covers it). Suite 179/179.
+WARN stays (no download manager, no per-tab private; Tauri/Rust +
+local AI absent, Manager PC retest deciding).
+
+## hour-77 download plan queue (2026-12-21 03:00 CET)
+Pure src/downloads.mjs: only http/https download-extension URLs;
+credentials/sensitive params/fragment stripped, non-sensitive query
+kept (labelled private); status planned only (forged "downloaded"
+refused even with recomputed envelope hash, 9/9 adversarial forgeries
+refused: extra field/secret/fragment URL/wrong id/host/extension/
+duplicate/renderable); cap 200 no silent eviction; duplicate refused.
+UI plan/list/remove, persisted strict envelope, reload persists,
+private add/remove refused, audit download-plan-add/remove by id only
+(downloaded=false evidence), Vault Search host+extension only.
+Hours 74-76 left no log entry; baseline re-measured 179/179.
+Suite 180/180 x2. WARN stays (plan only, no fetch/download manager,
+no per-tab private; Tauri/Rust + local AI absent, Manager PC retest
+deciding).
+
+## hour-79 download plan export/verify (2026-12-21 05:00 CET)
+Pure buildDownloadPlansExport/verifyDownloadPlansExport in
+src/downloads.mjs, same pattern as bookmarks (hour-45): export
+re-redacts URLs, discloses redactedUrls inside the digest,
+recomputes id/host/extension, status "planned" only, collision
+after redaction refused whole, private-mode export refused.
+Verify-only paste/file (shared wireVerifyFile, size before read):
+strict shape, secret/fragment/credential URL, wrong host/extension,
+renderable, extra field (record + top-level), duplicate, entries/
+redactedUrls mismatch and forged "downloaded" all refused even with
+recomputed digest (7/7 adversarial probe + test forgeries); honest
+relation to current plans, nothing imported/changed. Hour 78 left
+no log entry; baseline re-measured 180/180. Suite 181/181 x2.
+WARN stays (plan only, no fetch/download manager, no per-tab
+private; Tauri/Rust + local AI absent, Manager PC retest deciding).
+
+## hour-81 records bundle download-plans section (2026-12-21 07:00 CET)
+Bundle v2 adds downloads section via buildDownloadPlansExport
+(re-redacted, planned only, collision/downloaded/invalid refused
+whole, one export instant); verify accepts v2 (5 sections) and
+legacy v1 (4 sections, labelled none in UI), refuses v3, v1
+smuggling downloads, v2 missing downloads, stale section instant,
+and section forgery (downloaded/secret/fragment/duplicate/wrong
+host/extra field) even with recomputed digests (6/6 probe).
+UI export passes real downloadPlans, status/verify notes disclose
+count; private export already refused. Hour 80 left no log entry;
+baseline re-measured 181/181. Suite 183/183 x2 (see BUILD-LOG).
+WARN stays (plan only, no fetch/download manager, no per-tab
+private; Tauri/Rust + local AI absent, Manager PC retest deciding).
+
+## hour-83 per-tab private tabs (2026-12-21 09:00 CET)
+New "+ Private tab" (new-private-tab) + select-private/close-private
+tab-strip acts; inventory pins updated deliberately. Private tabs are
+a memory-only overlay in app.mjs, never in core state: navigation
+mirrors core policy (normalizeAddress, download refusal, caps,
+credential/sensitive stripping, search-egress notice) but dispatches
+nothing — no history visit, audit entry, or persisted envelope change
+(byte-identical in test). Title hostname only, search title carries
+no query. While a private tab is active, chat/chips/palette-task,
+page-text, approval, bookmark/history open+changes, vault, download
+plans and all exports are refused; vault search sources are normal
+records only. Normal tabs keep recording beside a private tab, and
+export from a normal tab while one merely exists is leak-free
+(asserted). Cap 20, no eviction. Close/reload/global-Private toggle
+discards private tabs whole; new private tab refused in global
+Private. Hours 82 left no log entry; baseline re-measured 183/183.
+Suite 185/185 (hour-83 main + adversarial). WARN stays (plan only,
+no fetch/download manager; Tauri/Rust + local AI absent, Manager PC
+retest deciding).
+
+## hour-85 reopen closed tab (2026-12-21 11:00 CET)
+Header "Reopen closed tab (n)" (reopen-tab); inventory pins updated
+deliberately. Memory-only stack cap 10 in app.mjs: only successful
+normal-mode closes are captured (url+history+historyIndex only,
+never page text/title); private-tab close and tabs closed in global
+Private never enter it; restore refused while a private tab is
+active or Private is ON (stack kept); oldest discard at cap is
+disclosed in status. Core RESTORE_TAB strict: exact fields, url =
+history[historyIndex], every entry already-redacted http/https or
+about:blank, credential/sensitive-param/download entries refused
+whole (17 forged shapes + 4 invalid times, no mutation/audit),
+caps + finite now; title recomputed (search = query-free "Search"),
+page text empty, audit tab-restore id/count only, no history visit
+recorded, back/forward works after restore. Reload clears stack.
+Hour 84 left no log entry; baseline re-measured 185/185.
+Suite 187/187 x2. WARN stays (plan only, no fetch/download manager;
+Tauri/Rust + local AI absent, Manager PC retest deciding).

@@ -357,3 +357,35 @@ export function agentFetchDecision(urlString) {
   if (isPrivateIpHost(u.hostname)) return deny("private network denied for agent");
   return { allowed: true, reason: "public https" };
 }
+
+// hour-73: downloads refusal. The framed-page sandbox deliberately has
+// no allow-downloads, so navigating the frame to a file download fails
+// silently as a blank frame. Direct navigation whose URL *path* ends in
+// a known non-renderable download extension is refused up front with
+// the reason shown. This is an extension heuristic, labelled as such:
+// the server decides by Content-Disposition/MIME, so a download served
+// from an extension-less URL inside a framed page is still blocked by
+// the sandbox (frame status says so), and a renderable type (pdf,
+// html, images, text) is never refused here. Query/fragment mentions
+// do not count. The result carries the extension only — never the URL,
+// credentials, query or fragment.
+export const DOWNLOAD_EXTENSIONS = Object.freeze([
+  "zip", "tar", "gz", "tgz", "bz2", "xz", "zst", "7z", "rar",
+  "exe", "msi", "dmg", "pkg", "deb", "rpm", "apk", "appimage",
+  "iso", "img", "bin", "jar", "wasm",
+  "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
+  "epub", "mobi",
+]);
+const DOWNLOAD_EXT_SET = new Set(DOWNLOAD_EXTENSIONS);
+export function downloadRefusalFor(urlString) {
+  let u;
+  try { u = new URL(String(urlString ?? "")); } catch { return null; }
+  if (!["http:", "https:"].includes(u.protocol)) return null;
+  const last = u.pathname.split("/").pop() ?? "";
+  const dot = last.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const extension = last.slice(dot + 1).toLowerCase();
+  if (!DOWNLOAD_EXT_SET.has(extension)) return null;
+  return { download: true, extension,
+    reason: `download refused: this address ends in .${extension}, which looks like a file download — this shell cannot download files (framed pages are sandboxed without downloads); open the site's page instead, or use a full browser for the file` };
+}

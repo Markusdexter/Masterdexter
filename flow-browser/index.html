@@ -38,8 +38,12 @@
   <span class="brand">FLOW BROWSER</span>
   <nav id="tabs" aria-label="Tabs"></nav>
   <button id="new-tab">+ New tab</button>
+  <button id="new-private-tab">+ Private tab</button>
+  <button id="reopen-tab">Reopen closed tab (0)</button>
   <span id="cloud-pill" class="pill emerald">LOCAL · cloud OFF · search leaves device</span>
   <button id="cloud-toggle">Cloud opt-in</button>
+  <span id="private-pill" class="pill emerald">History ON · recorded locally</span>
+  <button id="private-toggle">Private (no-history)</button>
   <button id="palette-btn">Command palette (Ctrl+K)</button>
 </header>
 <div class="addr">
@@ -79,11 +83,16 @@
     <h3>Vault Search — real local records</h3>
     <div class="row"><input id="vault-input" placeholder="Search messages, audit, approvals, build log"><button id="vault-btn">Search</button></div>
     <div id="vault-results"></div>
+    <h3>Vault Notes — local store</h3>
+    <div class="row"><input id="vault-note-title" placeholder="Note title (optional)"></div>
+    <textarea id="vault-note-text" rows="3" placeholder="Note text — stored locally only, injection lines stripped; exports carry metadata only, never this text"></textarea>
+    <div class="row"><button id="save-vault-note">Save vault note</button></div>
+    <div id="vault-list"></div>
     <h3>Vault Export Verify</h3>
     <textarea id="vault-import" rows="3" placeholder="Paste a saved vault metadata export here to verify it (verify-only: never imported; contains no record text or titles)"></textarea>
     <div class="row"><button id="verify-vault">Verify pasted vault export</button>
     <label>or verify a saved export file <input id="vault-file" type="file" accept=".json,application/json"></label></div>
-    <p id="vault-verify-note" class="muted">Verification checks the digest, kind counts and that no record text/title fields are present. The shell has no vault store, so this is standalone verification only. It changes nothing.</p>
+    <p id="vault-verify-note" class="muted">Verification checks the digest, kind counts and that no record text/title fields are present. It states how the export relates to current vault notes. It changes nothing.</p>
     <h3>Bookmarks — local store</h3>
     <div class="row"><button id="bookmark-tab">Bookmark active tab</button></div>
     <div id="bookmarks-list"></div>
@@ -93,22 +102,37 @@
     <div class="row"><button id="verify-bookmarks">Verify pasted bookmarks export</button>
     <label>or verify a saved export file <input id="bookmarks-file" type="file" accept=".json,application/json"></label></div>
     <p id="bookmarks-verify-note" class="muted">Verification checks the digest, that every URL is redacted, and discloses how many URLs were redacted at export. Verification is standalone and changes nothing; it states how the export relates to current bookmarks.</p>
+    <h3>History — local store</h3>
+    <div class="row"><button id="clear-history">Clear history records</button></div>
+    <div id="history-list"></div>
+    <p class="muted">Successful navigations are recorded locally only (title is the hostname; credentials, sensitive parameters and fragments are never stored; search queries remain in search URLs, like tab history; use Private (no-history) in the header for a memory-only session that records and saves nothing locally — exiting or reloading discards it, and searches still leave the device). Back/forward do not count as new visits. Clearing removes these records only, not tab back/forward history.</p>
+    <h3>Download Plans — queued locally, not downloaded</h3>
+    <div class="row"><input id="download-url" placeholder="File address ending .zip/.msi/.dmg/… to plan">
+    <button id="plan-download">Plan download</button></div>
+    <div id="downloads-list"></div>
+    <p class="muted">This shell cannot download files (framed pages are sandboxed without downloads). A plan only queues the address locally for a future native shell, which must ask you again before fetching anything — planned is not downloaded, and nothing is fetched or checked now. Credentials, sensitive parameters and fragments are never stored; a remaining query may be, so keep plans private. Plans cannot be added or removed in Private mode.</p>
+    <div class="row"><button id="export-downloads">Export download plans (JSON download)</button></div>
+    <textarea id="downloads-export" rows="3" readonly placeholder="Download plans export text appears here only if download is unavailable"></textarea>
+    <textarea id="downloads-import" rows="3" placeholder="Paste a saved download plans export here to verify it (verify-only: never imported)"></textarea>
+    <div class="row"><button id="verify-downloads">Verify pasted download plans export</button>
+    <label>or verify a saved export file <input id="downloads-file" type="file" accept=".json,application/json"></label></div>
+    <p id="downloads-verify-note" class="muted">Verification checks the digest, that every URL is redacted and every plan is still only planned (never downloaded), and discloses how many URLs were redacted at export. Verification is standalone and changes nothing; it states how the export relates to current download plans.</p>
     <h3>Records Bundle Export + Verify</h3>
     <div class="row"><button id="export-records">Export records bundle (JSON download)</button></div>
-    <p class="muted">One file with audit + tab history + bookmarks at one export instant. The shell has no vault store yet, so that section exports honestly empty (0 entries) — nothing is fabricated. Full history URLs are included (credentials/sensitive parameters stripped); keep the file private. Exporting changes nothing.</p>
+    <p class="muted">One file with audit + history records + bookmarks + vault metadata (never vault text or titles) + download plans (planned only, never downloaded) at one export instant. Full history URLs are included (credentials/sensitive parameters stripped); keep the file private. Exporting changes nothing.</p>
     <textarea id="records-export" rows="3" readonly placeholder="Records bundle text appears here only if download is unavailable"></textarea>
-    <textarea id="records-import" rows="3" placeholder="Paste a saved records bundle here to verify it (verify-only: never imported; audit + history + bookmarks + vault metadata)"></textarea>
+    <textarea id="records-import" rows="3" placeholder="Paste a saved records bundle here to verify it (verify-only: never imported; audit + history + bookmarks + vault metadata + download plans)"></textarea>
     <div class="row"><button id="verify-records">Verify pasted records bundle</button>
     <label>or verify a saved export file <input id="records-file" type="file" accept=".json,application/json"></label></div>
-    <p id="records-verify-note" class="muted">Verification re-checks every section with its own verifier plus the bundle digest and one-export-instant rule, and discloses per-section entry counts. The shell has no vault store yet, so this is standalone verification only. It changes nothing.</p>
+    <p id="records-verify-note" class="muted">Verification re-checks every section with its own verifier plus the bundle digest and one-export-instant rule, and discloses per-section entry counts. This is standalone verification only. It changes nothing.</p>
     <h3>History Export</h3>
-    <div class="row"><button id="export-history">Export tab history (JSON download)</button></div>
-    <p class="muted">Exports tab history URLs only — no page text, messages, approvals or audit. Credentials and sensitive parameters are stripped, but full URLs are included, so search queries in search URLs are in the file. Keep it private.</p>
+    <div class="row"><button id="export-history">Export history records (JSON download)</button></div>
+    <p class="muted">Exports history records only (URL, hostname title, visit count, first/last visited) — no page text, messages, approvals or audit. Older tab-history exports are no longer accepted by verify below. Credentials and sensitive parameters are stripped, but full URLs are included, so search queries in search URLs are in the file. Keep it private.</p>
     <textarea id="history-export" rows="3" readonly placeholder="History export text appears here only if download is unavailable"></textarea>
     <textarea id="history-import" rows="3" placeholder="Paste a saved history export here to verify it (verify-only: never imported or restored)"></textarea>
     <div class="row"><button id="verify-history">Verify pasted history export</button>
     <label>or verify a saved export file <input id="history-file" type="file" accept=".json,application/json"></label></div>
-    <p id="history-verify-note" class="muted">Verification checks the digest and that every URL is redacted, and states how the export relates to current tab history. It changes nothing.</p>
+    <p id="history-verify-note" class="muted">Verification checks the digest and that every URL is redacted, and states how the export relates to current history records. It changes nothing.</p>
     <h3 id="build-log">Build Log</h3>
     <div id="build-log-entries"></div>
     <div class="row"><input id="log-changed" placeholder="What changed"><button id="append-log">Append session entry</button></div>

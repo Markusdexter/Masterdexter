@@ -86,7 +86,8 @@ import { createAudit, appendAudit, verifyAudit, auditHead } from "./audit.mjs";
 export { sanitizePageText, MAX_PAGE_TEXT } from "./sanitizer.mjs";
 import { sanitizePageText } from "./sanitizer.mjs";
 
-import { classifyAddress, redactUrlSecrets } from "./urlpolicy.mjs";
+import { classifyAddress, redactUrlSecrets, downloadRefusalFor } from "./urlpolicy.mjs";
+export { downloadRefusalFor, DOWNLOAD_EXTENSIONS } from "./urlpolicy.mjs";
 export function normalizeAddress(input) {
   const c=classifyAddress(input); if(c.ok) return {ok:true,url:c.url,search:c.action==="search",warnings:c.warnings,displayUrl:c.displayUrl}; return {ok:false,error:c.reason||"invalid address"};
 }
@@ -193,6 +194,46 @@ export function shellReduce(state, action) {
         evidence: `tab=${action.tabId} tabs=${s.tabs.length} active=${s.activeTabId}${replacement ? ` replacement=${replacement}` : ""}` }, auditNow);
       break;
     }
+    case "RESTORE_TAB": {
+      // hour-85: reopen a closed tab from the shell's memory-only
+      // stack. Strict shape: exact fields only (page text/title/id
+      // can never be smuggled back), url must be the history entry
+      // at historyIndex, and every entry must already be redacted
+      // http/https or about:blank — a credential/sensitive-param or
+      // download entry refuses the whole restore, no mutation/audit.
+      const t = action.tab;
+      const bad = msg => { s.lastError = `restore refused: ${msg}`; };
+      if (!t || typeof t !== "object" || Array.isArray(t)
+          || Object.keys(t).sort().join(",") !== "history,historyIndex,url")
+        { bad("malformed closed tab"); break; }
+      if (!Number.isFinite(action.now) || action.now < 0)
+        { bad("invalid time"); break; }
+      if (!Array.isArray(t.history) || t.history.length < 1
+          || t.history.length > SHELL_CAPS.history
+          || !t.history.every(h => typeof h === "string"
+               && h.length <= SHELL_CAPS.urlChars)
+          || !Number.isInteger(t.historyIndex)
+          || t.historyIndex < 0 || t.historyIndex >= t.history.length
+          || t.history[t.historyIndex] !== t.url)
+        { bad("malformed tab history"); break; }
+      if (t.history.some(h => redactUrlSecrets(h) !== h
+          || downloadRefusalFor(h)))
+        { bad("history entry is not a redacted page address"); break; }
+      if (capped("tab", s.tabs.length + 1, SHELL_CAPS.tabs)) break;
+      const id = `tab-${++s.counters.tab}`;
+      // Title recomputed, never restored: hostname, or query-free
+      // "Search" for a search tab. Page text is never restored.
+      const title = t.url === "about:blank" ? "New tab"
+        : t.url.startsWith("https://duckduckgo.com/?q=") ? "Search"
+        : new URL(t.url).hostname;
+      s.tabs.push({ id, title, url: t.url, history: [...t.history],
+        historyIndex: t.historyIndex, pageText: "",
+        createdAt: action.now });
+      s.activeTabId = id;
+      s.audit = appendAudit(s.audit, { kind: "tab-restore", detail: id,
+        evidence: `tab=${id} tabs=${s.tabs.length} history=${t.history.length}` }, auditNow);
+      break;
+    }
     case "SELECT_TAB":
       if (!s.tabs.some(t => t.id === action.tabId)) s.lastError = "tab not found";
       else if (s.activeTabId !== action.tabId) {
@@ -207,6 +248,11 @@ export function shellReduce(state, action) {
       const r = normalizeAddress(action.input);
       if (!r.ok) { s.lastError = r.error; break; }
       if (r.url.length > SHELL_CAPS.urlChars) { s.lastError = `address too long (max ${SHELL_CAPS.urlChars} chars)`; break; }
+      // hour-73: direct download navigation refused honestly, no
+      // mutation/audit/history (sandbox has no allow-downloads, so it
+      // would otherwise fail silently as a blank frame).
+      const dl = r.search ? null : downloadRefusalFor(r.url);
+      if (dl) { s.lastError = dl.reason; break; }
       if (capped("history", t.historyIndex + 2, SHELL_CAPS.history)) break;
       t.history = t.history.slice(0, t.historyIndex + 1);
       t.history.push(r.url); t.historyIndex++; t.url = r.url;
@@ -228,6 +274,11 @@ export function shellReduce(state, action) {
     case "BACK": case "FORWARD": {
       const t = s.tabs.find(x => x.id === action.tabId) ?? tab();
       const next = t.historyIndex + (action.type === "BACK" ? -1 : 1);
+      // hour-73: legacy history may hold a download URL from before
+      // this refusal existed; moving onto it is refused, position kept.
+      const dlNext = next >= 0 && next < t.history.length
+        ? downloadRefusalFor(t.history[next]) : null;
+      if (dlNext) { s.lastError = dlNext.reason; break; }
       if (next >= 0 && next < t.history.length && capped("history", 0, SHELL_CAPS.history)) { /* refused, error set */ }
       else if (next >= 0 && next < t.history.length) { t.historyIndex = next; t.url = t.history[next]; t.pageText = ""; t.title=t.url==="about:blank"?"New tab":new URL(t.url).hostname; s.audit=appendAudit(s.audit,{kind:action.type.toLowerCase(),detail:auditUrl(t.url),evidence:`tab=${t.id} historyIndex=${t.historyIndex}`},auditNow); } else s.lastError=action.type==="BACK"?"no earlier page":"no later page";
       break;
@@ -390,6 +441,55 @@ export function shellReduce(state, action) {
       s.audit = appendAudit(s.audit, { kind: `bookmark-${action.event}`,
         detail: action.bookmarkId,
         evidence: `bookmark=${action.bookmarkId} bookmarks=${action.count}` }, auditNow);
+      break;
+    }
+    case "VAULT_EVENT": {
+      // hour-60: vault notes live in the records store (history.mjs);
+      // audit records the event by vault id only — title/text never
+      // enter the audit log. Fail closed on shape.
+      if (!["add", "remove"].includes(action.event)
+          || !/^v-[0-9a-f]{16}$/.test(action.vaultId ?? "")
+          || !Number.isInteger(action.count) || action.count < 0
+          || action.count > 2000) {
+        s.lastError = "invalid vault event"; break; }
+      if (capped("vault", 0, SHELL_CAPS.tabs)) break;
+      s.audit = appendAudit(s.audit, { kind: `vault-${action.event}`,
+        detail: action.vaultId,
+        evidence: `vault=${action.vaultId} vaultRecords=${action.count}` }, auditNow);
+      break;
+    }
+    case "HISTORY_EVENT": {
+      // hour-63: visits live in the records store (history.mjs) and
+      // are already audited as navigate (origin+path); only the
+      // destructive remove/clear events audit here, by id only —
+      // URL/title never enter the audit log. Fail closed on shape.
+      if (!["remove", "clear"].includes(action.event)
+          || (action.event === "remove"
+            ? !/^h-[0-9a-f]{16}$/.test(action.historyId ?? "")
+            : action.historyId !== "all")
+          || !Number.isInteger(action.count) || action.count < 0
+          || action.count > 5000) {
+        s.lastError = "invalid history event"; break; }
+      if (capped("history", 0, SHELL_CAPS.tabs)) break;
+      s.audit = appendAudit(s.audit, { kind: `history-${action.event}`,
+        detail: action.historyId,
+        evidence: `history=${action.historyId} historyRecords=${action.count}` }, auditNow);
+      break;
+    }
+    case "DOWNLOAD_EVENT": {
+      // hour-77: download plans live in their own store
+      // (downloads.mjs); audit records the event by plan id only —
+      // URL/filename/query never enter the audit log, and a plan is
+      // never evidence anything was downloaded. Fail closed on shape.
+      if (!["add", "remove"].includes(action.event)
+          || !/^d-[0-9a-f]{16}$/.test(action.downloadId ?? "")
+          || !Number.isInteger(action.count) || action.count < 0
+          || action.count > 200) {
+        s.lastError = "invalid download event"; break; }
+      if (capped("download plan", 0, SHELL_CAPS.tabs)) break;
+      s.audit = appendAudit(s.audit, { kind: `download-plan-${action.event}`,
+        detail: action.downloadId,
+        evidence: `downloadPlan=${action.downloadId} downloadPlans=${action.count} downloaded=false` }, auditNow);
       break;
     }
     case "ARCHIVE_AUDIT": {

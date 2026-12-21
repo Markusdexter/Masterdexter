@@ -1222,3 +1222,325 @@ status: WARN
   main without per-action approval).
 - Next hour-60: push read-back; then vault store wiring by queue.
 status: WARN
+
+## hour-60 vault store wiring — claimed 2026-12-20 10:00 CET
+Files: src/app.mjs, src/core.mjs (VAULT_EVENT audit), index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md. HARD:
+real store (existing pure records vault, persisted envelope, corrupt
+refused whole); note text/title sanitized (injection stripped),
+escaped render; add/remove audited by id only (title/text never in
+audit), audit-cap refuses before mutation, dedupe no-op no audit;
+vault search includes real notes; records bundle carries vault
+metadata only, vault verify relation honest, cloud ON refuses whole;
+branch-only batch push after, no main without per-action; WARN stays.
+Baseline re-measured 174/174 at hour-60 start. rustc/cargo/ollama/
+llama-cli absent (measured).
+status: WARN
+- RED first: hour-60 test failed (no save button). Oracle also caught
+  a TDZ shadowing bug in the first vaultSearch edit (const records
+  referencing outer records) — renamed to sources before GREEN.
+- Fix: vault-note-title/text, save-vault-note, vault-list/remove,
+  core VAULT_EVENT id-only audit, search + verify relation + records
+  metadata real.
+- GREEN: hour-60 1/1 (empty refused, injection stripped, escaped,
+  dedupe no audit, search hit, bundle metadata-only no leak, verify
+  matches, reload persists, remove/refused); inventory/status pins
+  updated deliberately. Adversarial probe: forged VAULT_EVENT
+  event/id/count refused, valid accepted. Full suite 175/175 x2.
+- Residual: vault notes are kind=note only from UI (other kinds core
+  only); no vault export button (bundle+verify cover it). Tauri/Rust
+  + local AI absent (measured), Windows WebView2 = Manager PC retest.
+  WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, main 89c13e08 to re-verify, stage sync
+  + secret grep first, no main without per-action approval).
+- Next hour-61: push read-back; then history store wiring (recordVisit
+  on navigate) or vault export button by queue.
+status: WARN
+
+## hour-63 history store wiring — claimed 2026-12-20 13:00 CET
+Files: src/app.mjs, src/core.mjs (HISTORY_EVENT audit), index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md. HARD:
+recordVisit on successful NAVIGATE only (one navigate() path for
+Go/bookmark-open/history-open; failed/about:blank record nothing,
+back/forward not new visits); title=hostname, stored URL is the
+credential/sensitive-param-stripped tab URL, fragment cut, secret
+absent from store/list; list recent-first capped 50 + omitted count;
+remove/clear audited by id only, audit-cap/empty refusals before
+mutation, no fabricated audit; Vault Search includes real history;
+branch-only batch push after (incl. blocked hour-60), no main
+without per-action; WARN stays. Hours 61-62 left no log entry;
+baseline re-measured 175/175 at hour-63 start. rustc/cargo/ollama/
+llama-cli absent (measured).
+status: WARN
+- RED first: hour-63 test failed (no clear-history button).
+- Fix: navigate() helper + history-list/clear-history, core
+  HISTORY_EVENT id-only audit, search + status real history count.
+- GREEN: hour-63 1/1 (failed nav records nothing, secret/fragment
+  absent, dedupe visitCount, back not counted, search hit, reload
+  persists, open counts, remove/clear audited + refusals);
+  inventory/status pins updated deliberately. Adversarial probe:
+  forged HISTORY_EVENT event/id/count refused 8/8, valid accepted.
+  Full suite 176/176.
+- Residual: history export/bundle section is still tab history, not
+  history records; no private/no-history mode. Tauri/Rust + local AI
+  absent (measured), Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. blocked hour-60 batch, main
+  89c13e08 to re-verify, stage sync + secret grep first, no main
+  without per-action approval).
+- Next hour-64: push read-back; then history-records export or
+  private/no-history mode by queue.
+status: WARN
+
+## hour-67 history-records export — claimed 2026-12-20 17:00 CET
+Files: src/history.mjs (build/verifyHistoryRecordsExport),
+src/records.mjs (bundle history section), src/app.mjs, index.html,
+tests/allfunctions.test.mjs, tests/records.test.mjs, README.md,
+ALLFUNCTIONS-AUDIT.md. HARD: real history records not tab history;
+pure, re-redacted, redactedUrls disclosed+digested, id recomputed
+from exported URL, cloud-ON refused whole, forgery (secret URL/
+extra field/duplicate) refused even with recomputed digest, old
+tab-history format refused honestly; branch-only batch push after
+(incl. blocked hour-60/63), no main without per-action; WARN stays.
+Hours 64-66 left no log entry; baseline re-measured 176/176 at
+hour-67 start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-67 test failed (buildHistoryRecordsExport missing).
+- GREEN: hour-67 1/1; hour-31/hour-49 pins flipped deliberately to
+  records semantics (core legacy tab export still unit-asserted).
+  Adversarial probe: duplicate/visitCount-0/last<first/url-like
+  title refused, valid accepted; redactedUrls lie accepted only as
+  digest-covered disclosure (same as bookmarks, residual named).
+- Residual: no private/no-history mode. Tauri/Rust + local AI
+  absent (measured), Windows WebView2 = Manager PC retest.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. blocked hour-60/63, main
+  89c13e08 to re-verify, stage sync + secret grep first).
+- Next hour-68: push read-back; then private/no-history mode.
+status: WARN
+
+## hour-69 private/no-history mode — claimed 2026-12-20 19:00 CET
+Files: src/app.mjs, index.html, tests/allfunctions.test.mjs,
+README.md, ALLFUNCTIONS-AUDIT.md. HARD: private mode is memory-only
+(never persisted; reload exits it and returns to pre-private state);
+while ON, navigate records no history visit and dispatch persists
+no shell state (tab URLs/search/audit/messages/page text stay in
+memory only); saved-records mutations (bookmark/vault/history
+remove/clear) and all exports/archive refused while ON (no private
+audit/records leak through a file); exiting restores the exact
+pre-private snapshot and discards the private session (drafts,
+tokens, palette/vault queries cleared) so a later persist cannot
+leak it; searches still leave the device and the UI says so — no
+"private = invisible online" claim; branch-only batch push after
+(incl. blocked hour-60/63/67), no main without per-action; WARN.
+Hours 68 left no log entry; baseline re-measured 177/177 at hour-69
+start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-69 test failed (no private toggle).
+- GREEN: hour-69 1/1 (byte-identical shell+records envelopes while
+  ON; navigate/search/chat work in-session; bookmark/vault/clear +
+  audit/history/records exports refused; adversarial page-text/
+  approval/build-log/cloud surfaces memory-only; reload-while-ON
+  returns pre-private; exit discards + restores, recording resumes,
+  post-exit persist + history export leak-free). Inventory pin +
+  D15 residual comment updated deliberately. Full suite 178/178.
+- Residual: private mode is whole-shell (not per-tab), saved-record
+  changes/exports must wait until exit, and it hides nothing from
+  sites/network (labelled). Tauri/Rust + local AI absent (measured),
+  Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. blocked hour-60/63/67, main
+  89c13e08 to re-verify, stage sync + secret grep first).
+- Next hour-70: push read-back; then per-tab private or downloads
+  refusal surface by queue.
+status: WARN
+
+## hour-73 downloads refusal surface — claimed 2026-12-20 23:00 CET
+Files: src/urlpolicy.mjs, src/core.mjs, src/app.mjs,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: framed sandbox has no allow-downloads, so download navigation
+must refuse honestly instead of silent blank frame; extension
+heuristic labelled (server decides by Content-Disposition/MIME),
+renderable pdf/html/images + query/fragment mentions + searches
+never refused, refusal carries extension only (no URL/credentials/
+query echo), NAVIGATE refusal mutates/audits/records nothing,
+BACK/FORWARD onto legacy download URL refused position kept,
+legacy download tab renders refusal never iframe, in-page
+downloads labelled sandbox-blocked, only shell exports download;
+branch-only batch push after (incl. blocked hour-60/63/67/69),
+no main without per-action; WARN stays.
+Hours 70-72 left no log entry; baseline re-measured 178/178 at
+hour-73 start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-73 test failed (downloadRefusalFor missing).
+- GREEN: hour-73 1/1; adversarial probe encoded-dot/trailing-space/
+  dotfile not refused (residual: server may decode, sandbox still
+  blocks download, frame label covers). Full suite 179/179.
+- Residual: no download manager, no per-tab private, extension-less
+  in-page downloads sandbox-blocked (labelled). Tauri/Rust + local
+  AI absent (measured), Windows WebView2 = Manager PC retest.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. blocked hour-60/63/67/69, main
+  89c13e08 to re-verify, stage sync + secret grep first).
+- Next hour-74: push read-back; then per-tab private or download
+  manager plan surface by queue.
+status: WARN
+
+## hour-77 download plan queue — claimed 2026-12-21 03:00 CET
+Files: src/downloads.mjs (new), src/core.mjs (DOWNLOAD_EVENT),
+src/app.mjs, index.html, tests/allfunctions.test.mjs, README.md,
+ALLFUNCTIONS-AUDIT.md. HARD: plan only — nothing fetched/downloaded,
+status planned-not-downloaded labelled; only known download-extension
+http/https URLs; credentials/sensitive params/fragment never stored;
+strict persisted envelope (forged/duplicate/extra-field refused whole);
+private mode add/remove refused; audit by id only; cap 200 no silent
+eviction; branch-only batch push after (incl. blocked
+hour-60/63/67/69/73), no main without per-action; WARN stays.
+Hours 74-76 left no log entry; baseline re-measured 179/179 at
+hour-77 start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-77 test failed (src/downloads.mjs missing).
+- GREEN: hour-77 1/1 (redacted queue, renderable/duplicate/file/NaN
+  refused, persist+reload, private refused, remove audited id-only,
+  secret nowhere persisted/audited); inventory/status pins updated
+  deliberately. Adversarial probe: 9/9 recomputed-hash forgeries
+  refused (downloaded status, extra field, secret/fragment URL,
+  wrong id/host/extension, duplicate, renderable), cap 200 refusal
+  no eviction, forged core DOWNLOAD_EVENT x4 refused no audit.
+  Full suite 180/180 x2.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm; no per-tab private. Tauri/Rust + local AI absent
+  (measured), Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. blocked hour-60/63/67/69/73,
+  main 89c13e08 to re-verify, stage sync + secret grep first).
+- Next hour-78: push read-back; then per-tab private or download
+  plan export/verify by queue.
+status: WARN
+
+## hour-79 download plan export/verify — claimed 2026-12-21 05:00 CET
+Files: src/downloads.mjs, src/app.mjs, index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: pure export (re-redacted, redactedUrls disclosed+digested, id/
+host/extension recomputed, status planned only, collision after
+redaction refused whole); verify-only paste/file (strict shape,
+secret/fragment/extra-field/duplicate/downloaded forgery refused even
+with recomputed digest, honest relation, nothing imported/changed);
+private-mode export refused; branch-only batch push after (incl.
+blocked hour-60/63/67/69/73/77), no main without per-action; WARN.
+Hours 78 left no log entry; baseline re-measured 180/180 at hour-79
+start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-79 test failed (buildDownloadPlansExport undefined).
+- GREEN: hour-79 1/1 (pure export, secret re-redacted+disclosed,
+  collision/invalid/downloaded refused, verify round-trip, UI export
+  fallback + verify paste matches/refuses tamper, private export
+  refused); inventory pins updated deliberately (export-downloads,
+  verify-downloads, downloads-file, downloads-export/import).
+  Adversarial probe: 7/7 recomputed-digest forgeries refused
+  (fragment/credential URL, wrong host/extension, renderable, extra
+  top-level field, negative createdAt), empty export verifies,
+  201-plan build refused. Full suite 181/181 x2.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm; no per-tab private; records bundle does not yet
+  carry download plans. Tauri/Rust + local AI absent (measured),
+  Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. blocked hour-60/63/67/69/73/77,
+  main 89c13e08 to re-verify, stage sync + secret grep first).
+- Next hour-80: push read-back; then per-tab private or records
+  bundle download-plans section by queue.
+status: WARN
+
+## hour-81 records bundle download-plans section — claimed 2026-12-21 07:00 CET
+Files: src/records.mjs, src/app.mjs, index.html,
+tests/records.test.mjs, tests/allfunctions.test.mjs, README.md,
+ALLFUNCTIONS-AUDIT.md. HARD: bundle v2 fifth section downloads via
+buildDownloadPlansExport (pure, re-redacted, planned only, invalid/
+downloaded/collision refused whole, one export instant); verify
+accepts v2 and legacy v1 (labelled), refuses v3/v1-smuggled/v2-missing
+and section forgery with recomputed digests; private export refused
+(existing gate); branch-only batch push after (incl. blocked
+hour-60/63/67/69/73/77/79), no main without per-action; WARN.
+Hour 80 left no log entry; baseline re-measured 181/181 at hour-81
+start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-81 test failed (entries.downloads undefined).
+- GREEN: hour-81 core+UI 2/2 (real plans in bundle, secret re-redacted,
+  empty honest zero, legacy v1 verifies, UI status/verify disclose);
+  hour-49 pins updated deliberately for v2. Adversarial probe 6/6
+  refused (v3, stale instant, fragment, duplicate, extra field,
+  wrong host). Full suite 183/183 x2.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm; no per-tab private. Tauri/Rust + local AI absent
+  (measured), Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. blocked hours60-79, main
+  89c13e08 to re-verify, stage sync + secret grep first).
+- Next hour-82: push read-back; then per-tab private by queue.
+status: WARN
+
+## hour-83 per-tab private tabs — claimed 2026-12-21 09:00 CET
+Files: src/app.mjs, index.html, tests/allfunctions.test.mjs,
+README.md, ALLFUNCTIONS-AUDIT.md. HARD: private tabs memory-only
+overlay, never in core state — no history/audit/persist/export leak;
+normal tabs keep recording beside them; saved-record + active-tab
+surfaces refused while a private tab is active; search egress
+labelled, search title query-free; cap 20 no eviction; close/reload/
+global-private discards; branch-only batch push after (incl. blocked
+hours60/63/67/69/73/77/79/81), no main without per-action; WARN.
+Hour 82 left no log entry; baseline re-measured 183/183 at hour-83
+start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-83 test failed (new-private-tab missing).
+- GREEN: hour-83 1/1 (byte-identical envelopes, no audit/history,
+  back/forward, download refusal, record surfaces refused, normal
+  tab records beside it, close/reload/global discard); inventory
+  pins updated deliberately. Adversarial test: credentials/token
+  stripped, vault search blind, bookmark-open/palette refused, cloud
+  toggle persist leak-free, export beside private tab leak-free,
+  cap 20, global-private refusal. Full suite 185/185.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm. Tauri/Rust + local AI absent (measured), Windows
+  WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. blocked hours60-81, main
+  89c13e08 to re-verify, stage sync + secret grep first).
+- Next hour-84: push read-back; then final-summary prep / remaining
+  queue by evidence (loop ends 2026-12-21 20:00 CET).
+status: WARN
+
+## hour-85 reopen closed tab — claimed 2026-12-21 11:00 CET
+Files: src/core.mjs, src/app.mjs, index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: memory-only closed-tab stack cap 10 (oldest discard disclosed,
+never silent); normal tabs only — private tab close and tabs closed
+in global Private never enter it; restore refused while private tab
+active or Private ON; core RESTORE_TAB strict (exact fields, url =
+history[historyIndex], every entry already-redacted http/https or
+about:blank, download entries refused, caps, finite now); page text
+never restored, title recomputed (search title query-free), audit
+tab-restore id/count only, no history visit recorded; reload loses
+the stack (disclosed). Branch-only batch push after (incl. blocked
+hours60-83), no main without per-action; WARN.
+Hour 84 left no log entry; baseline re-measured 185/185 at hour-85
+start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-85 tests failed (reopen-tab button missing,
+  RESTORE_TAB unknown action).
+- GREEN: hour-85 2/2 (stack/restore/back-history, page text not
+  restored, no history visit, audit id/count only, private-tab and
+  private-mode closes never captured, restore refused while
+  private, reload clears; adversarial 17 forged shapes + 4 invalid
+  times refused whole, cap-10 oldest discard disclosed and proven);
+  inventory pins updated deliberately. Full suite 187/187 x2.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm. Tauri/Rust + local AI absent (measured),
+  Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, incl. blocked hours60-83, main
+  89c13e08 to re-verify, stage sync + secret grep first).
+- Next hour-86: push read-back; then final-summary prep / remaining
+  queue by evidence (loop ends 2026-12-21 20:00 CET).
+status: WARN

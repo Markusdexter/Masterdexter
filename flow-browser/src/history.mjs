@@ -292,3 +292,71 @@ export function verifyBookmarksExport(text) {
   return { ok: true, entries: body.entries,
     redactedUrls: body.redactedUrls, digest: body.digest };
 }
+
+// hour-67: history-records export — same pure pattern as bookmarks
+// (hour-45), carrying the real history store (url/title/visitCount/
+// first+last visited), not tab back/forward history. URLs re-redacted,
+// redactedUrls disclosed+digested, id recomputed from exported URL,
+// URL-like titles collapse to hostname, cloud ON refused whole.
+// Verify refuses secret/non-canonical URLs, extra fields, duplicates
+// and the old tab-history format even with a recomputed digest.
+const MAX_HISTORY_EXPORT = 100_000;
+const historyRecordsDigest = (records, redactedUrls) =>
+  sha256Hex(JSON.stringify({ records, redactedUrls }));
+export function buildHistoryRecordsExport(state, now) {
+  if (!state || typeof state !== "object" || !Array.isArray(state.history)
+      || state.history.length > MAX_HISTORY_EXPORT
+      || state.cloudEnabled !== false
+      || !state.history.every(r => validRecord("history", r)))
+    return { ok: false, reason: "history state invalid, refusing export" };
+  if (!validNow(now)) return { ok: false, reason: "export timestamp must be finite" };
+  if (new Set(state.history.map(r => r.id)).size !== state.history.length)
+    return { ok: false, reason: "duplicate history id, refusing export" };
+  let redactedUrls = 0;
+  const records = [];
+  for (const r of state.history) {
+    const url = canonicalUrl(redactUrlSecrets(r.url) ?? "");
+    if (!url) return { ok: false, reason: "history url invalid, refusing export" };
+    if (url !== r.url) redactedUrls++;
+    records.push({ id: `h-${sha256Hex(url).slice(0, 16)}`, url,
+      title: r.title.includes("://") ? new URL(url).hostname : r.title,
+      visitCount: r.visitCount, firstVisitedAt: r.firstVisitedAt,
+      lastVisitedAt: r.lastVisitedAt });
+  }
+  if (new Set(records.map(r => r.url)).size !== records.length)
+    return { ok: false, reason: "history records collide after redaction, refusing export" };
+  const body = { format: "flow-browser-history-records-export", version: 1,
+    exportedAt: now, entries: records.length, redactedUrls,
+    digest: historyRecordsDigest(records, redactedUrls), records };
+  return { ok: true, entries: records.length, redactedUrls,
+    digest: body.digest, text: JSON.stringify(body, null, 2) };
+}
+export function verifyHistoryRecordsExport(text) {
+  let body;
+  try { body = JSON.parse(text); } catch { return { ok: false, reason: "export is not JSON" }; }
+  if (!body || typeof body !== "object" || Array.isArray(body)
+      || body.format !== "flow-browser-history-records-export" || body.version !== 1
+      || !validNow(body.exportedAt)
+      || !Number.isInteger(body.entries) || body.entries < 0
+      || !Number.isInteger(body.redactedUrls)
+      || body.redactedUrls < 0 || body.redactedUrls > body.entries
+      || typeof body.digest !== "string" || !Array.isArray(body.records)
+      || body.records.length > MAX_HISTORY_EXPORT
+      || Object.keys(body).sort().join(",") !==
+        "digest,entries,exportedAt,format,records,redactedUrls,version")
+    return { ok: false, reason: "export shape malformed (history records export expected)" };
+  const ids = new Set(), urls = new Set();
+  for (const r of body.records) {
+    if (!validRecord("history", r) || r.title.includes("://")
+        || redactUrlSecrets(r.url) !== r.url
+        || ids.has(r.id) || urls.has(r.url))
+      return { ok: false, reason: "history record malformed (secret/non-canonical url, url-like title, extra field, or duplicate)" };
+    ids.add(r.id); urls.add(r.url);
+  }
+  if (body.records.length !== body.entries)
+    return { ok: false, reason: `entries ${body.records.length} != expected ${body.entries} (truncated or extended)` };
+  if (historyRecordsDigest(body.records, body.redactedUrls) !== body.digest)
+    return { ok: false, reason: "export digest mismatch (tampered)" };
+  return { ok: true, entries: body.entries,
+    redactedUrls: body.redactedUrls, digest: body.digest };
+}

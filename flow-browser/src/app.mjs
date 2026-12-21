@@ -1,9 +1,15 @@
-import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, verifyAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS, classifySensitiveAction, buildHistoryExport, verifyHistoryExport, SHELL_CAPS } from "./core.mjs";
-import { verifyVaultExport } from "./vault.mjs";
+import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, buildAuditExport, verifyAuditExport, auditHead, issueToken, brokerCheck, validateEnvelope, createEnvelope, validateTaskOutput, formatTaskOutput, DENY_ALWAYS, classifySensitiveAction, SHELL_CAPS, downloadRefusalFor, normalizeAddress } from "./core.mjs";
+import { verifyVaultExport, buildVaultExport } from "./vault.mjs";
 import { verifyBookmarksExport, buildBookmarksExport, createRecordsState,
-  addBookmark, removeBookmark, serializeRecords, deserializeRecords } from "./history.mjs";
+  addBookmark, removeBookmark, addVaultRecord, removeRecord,
+  recordVisit, clearHistory, buildHistoryRecordsExport,
+  verifyHistoryRecordsExport,
+  serializeRecords, deserializeRecords } from "./history.mjs";
 import { buildRecordsExport, verifyRecordsExport, MAX_RECORDS_EXPORT_CHARS } from "./records.mjs";
 import { createActorLease, requestApproval, decideApproval, executeAction, revokeLease } from "./actor.mjs";
+import { createDownloadPlans, addDownloadPlan, removeDownloadPlan,
+  serializeDownloadPlans, deserializeDownloadPlans,
+  buildDownloadPlansExport, verifyDownloadPlansExport } from "./downloads.mjs";
 
 const KEY = "flow-browser-state-v1";
 let state, loadNote = "";
@@ -15,9 +21,9 @@ try {
   } else state = createShellState(Date.now());
 } catch { state = createShellState(Date.now()); loadNote = "local storage unavailable, session only"; }
 
-// hour-59: bookmarks records store, separate persisted envelope.
+// hour-59/60: bookmarks+vault records store, separate persisted envelope.
 // Corrupt records are refused whole (honest empty + note); the bad
-// envelope is only replaced by the next successful bookmark change.
+// envelope is only replaced by the next successful records change.
 const RECORDS_KEY = "flow-browser-records-v1";
 let records = createRecordsState();
 try {
@@ -28,7 +34,26 @@ try {
     else loadNote = loadNote ? `${loadNote}; ${r.error}` : r.error;
   }
 } catch { loadNote = loadNote || "local storage unavailable, session only"; }
+// hour-77: download plan queue, separate persisted envelope, strict
+// load (corrupt/forged refused whole, honest empty + note). Plans are
+// queue entries only — nothing is fetched or downloaded by this shell.
+const DOWNLOADS_KEY = "flow-browser-downloads-v1";
+let downloadPlans = createDownloadPlans();
+try {
+  const savedPlans = localStorage.getItem(DOWNLOADS_KEY);
+  if (savedPlans) {
+    const r = deserializeDownloadPlans(savedPlans);
+    if (r.ok) downloadPlans = r.state;
+    else loadNote = loadNote ? `${loadNote}; ${r.error}` : r.error;
+  }
+} catch { loadNote = loadNote || "local storage unavailable, session only"; }
+function persistDownloadPlans() {
+  if (privateMode) return; // hour-69/77: nothing persists while private
+  try { localStorage.setItem(DOWNLOADS_KEY, serializeDownloadPlans(downloadPlans)); }
+  catch { loadNote = "local storage unavailable, session only"; }
+}
 function persistRecords() {
+  if (privateMode) return; // hour-69: nothing persists while private
   try { localStorage.setItem(RECORDS_KEY, serializeRecords(records)); }
   catch { loadNote = "local storage unavailable, session only"; }
 }
@@ -46,6 +71,38 @@ let exportedAudit = null;
 // Cleared on successful navigation/Back/Forward/Escape/tab-close;
 // kept across unrelated renders, click-away and failed navigation.
 const addressDrafts = new Map();
+// hour-69: private/no-history mode, memory only — the flag and the
+// pre-private snapshot are never persisted, so reloading while ON
+// returns to the pre-private persisted state and the private session
+// is gone. While ON, dispatch persists no shell state and navigate
+// records no history visit; saved-records mutations and exports are
+// refused. Exiting restores the snapshot whole (private tabs, audit,
+// messages, approvals discarded) so no later persist can leak them.
+// Searches still leave the device; the pill/status say so.
+let privateMode = false, privateSnapshot = null;
+// hour-83: per-tab private tabs, memory-only overlay beside normal
+// tabs. They never enter core state, so no dispatch/persist/audit/
+// history/export path can carry them; closing, reloading, or toggling
+// global private discards them whole. Normal tabs keep recording.
+// While a private tab is active, saved-record and active-tab surfaces
+// are refused (they would act on the hidden normal tab or could carry
+// private content into records). Searches still leave the device.
+const privateTabs = new Map(); let activePrivateId = null, privateSeq = 0;
+const activePrivate = () => activePrivateId ? privateTabs.get(activePrivateId) ?? null : null;
+const privateRefusal = label => {
+  loadNote = privateMode
+    ? `${label} refused: private mode is ON — saved records and exports are untouched in private mode; exit private first`
+    : `${label} refused: private tab active — saved records and exports are untouched from a private tab; switch to a normal tab first`;
+  render(); };
+const recordsBlocked = () => privateMode || !!activePrivate();
+// hour-85: reopen-closed-tab stack, memory only (reload loses it).
+// Normal tabs only: private-tab close and tabs closed while global
+// Private is ON never enter it, and restore is refused while a
+// private tab is active or Private is ON. Cap 10; discarding the
+// oldest is disclosed in the status line, never silent. Only
+// url+history+historyIndex are kept — page text/title never are.
+const closedTabs = [];
+const CLOSED_TABS_CAP = 10;
 const canonicalAddress = tab => tab.url === "about:blank" ? "" : tab.url;
 const buildEnvelope = ap => createEnvelope({ taskId: ap.id,
     goal: `${ap.action}${ap.detail ? `: ${ap.detail}` : ""}`.slice(0, 4000),
@@ -131,8 +188,27 @@ const safeOriginPath = url => {
 
 function dispatch(action) {
   state = shellReduce(state, { ...action, now: Date.now() });
-  try { localStorage.setItem(KEY, serializeState(state)); } catch { loadNote = "local storage unavailable, session only"; }
+  if (!privateMode) { // hour-69: private session is memory only
+    try { localStorage.setItem(KEY, serializeState(state)); } catch { loadNote = "local storage unavailable, session only"; }
+  }
   render();
+}
+
+// hour-63: one navigate path for Go / bookmark-open / history-open.
+// Only a successful NAVIGATE to http/https records a visit (title =
+// hostname, so a search query never becomes the title; the URL is the
+// already credential/sensitive-param-stripped tab URL, fragment cut by
+// canonicalUrl). Back/forward do not count as new visits. The visit
+// adds no audit entry — navigate already audited origin+path.
+function navigate(tabId, input) {
+  dispatch({ type: "NAVIGATE", tabId, input });
+  if (state.lastError) return;
+  const tab = state.tabs.find(t => t.id === tabId);
+  if (!tab || !/^https?:/.test(tab.url)) return;
+  if (privateMode) return; // hour-69: no history visit recorded
+  const r = recordVisit(records, { url: tab.url,
+    title: new URL(tab.url).hostname, now: Date.now() });
+  if (r.ok) { records = r.state; persistRecords(); render(); }
 }
 
 const COMMANDS = [
@@ -162,7 +238,11 @@ function vaultSearch(q) {
     return (from ? "…" : "") + text.slice(from, i + needle.length + 160) +
       (i + needle.length + 160 < text.length ? "…" : "");
   };
-  const records = [
+  const sources = [
+    ...records.vault.map(r => ({ kind: `vault:${r.kind}`, text: `${r.title} ${r.text}` })),
+    ...records.history.map(r => ({ kind: "history", text: `${r.title} ${r.url}` })),
+    ...downloadPlans.plans.map(p => ({ kind: "download-plan",
+      text: `${p.host} .${p.extension} planned not downloaded` })),
     ...state.messages.map(m => ({ kind: "message", text: m.text })),
     ...state.audit.map(a => ({ kind: "audit", text: `${a.kind}: ${a.detail}` })),
     ...state.buildLog.map(b => ({ kind: "build", text: `${b.buildId} ${b.status} ${b.changed}` })),
@@ -170,7 +250,7 @@ function vaultSearch(q) {
     ...buildLogFile.split("\n").map(line => ({ kind: "build-file", text: line.trim() })),
   ];
   const hits = [];
-  for (const r of records) {
+  for (const r of sources) {
     const text = r.text && snippet(r.text);
     if (text) hits.push({ kind: r.kind, text });
   }
@@ -179,13 +259,18 @@ function vaultSearch(q) {
 }
 
 function render() {
-  const tab = active();
+  const priv = activePrivate();
+  const tab = priv ?? active();
   const a = analyzeText(tab.pageText);
   const auditCheck = verifyAudit(state.audit);
   $("tabs").innerHTML = state.tabs.map(t =>
-    `<span class="tab ${t.id === state.activeTabId ? "on" : ""}">
+    `<span class="tab ${!priv && t.id === state.activeTabId ? "on" : ""}">
        <button data-act="select" data-id="${t.id}">${esc(t.title)}</button>
-       <button data-act="close" data-id="${t.id}" aria-label="Close tab">×</button></span>`).join("");
+       <button data-act="close" data-id="${t.id}" aria-label="Close tab">×</button></span>`).join("") +
+    [...privateTabs.values()].map(t =>
+    `<span class="tab ${priv && t.id === priv.id ? "on" : ""}">
+       <button data-act="select-private" data-id="${t.id}">Private tab: ${esc(t.title)}</button>
+       <button data-act="close-private" data-id="${t.id}" aria-label="Close private tab">×</button></span>`).join("");
   $("address").value = addressDrafts.has(tab.id) ? addressDrafts.get(tab.id)
     : canonicalAddress(tab);
   // D10: textarea always mirrors the active tab's stored text after a tab
@@ -196,6 +281,16 @@ function render() {
   pageTextTabId = tab.id; forcePageTextSync = false;
   $("cloud-pill").textContent = state.cloudEnabled ? "CLOUD OPT-IN ON" : "LOCAL · cloud OFF · search leaves device";
   $("cloud-pill").className = "pill " + (state.cloudEnabled ? "amber" : "emerald");
+  $("private-pill").textContent = privateMode
+    ? "PRIVATE · no-history · session only · search leaves device"
+    : priv ? "PRIVATE TAB · no-history · session only · search leaves device"
+    : privateTabs.size ? `History ON · recorded locally · ${privateTabs.size} private tab(s) in memory`
+    : "History ON · recorded locally";
+  $("private-pill").className = "pill " + (privateMode || priv ? "amber" : "emerald");
+  $("private-toggle").textContent = privateMode
+    ? "Exit private (discard session)" : "Private (no-history)";
+  $("reopen-tab").textContent =
+    `Reopen closed tab (${closedTabs.length})`;
   $("insights").innerHTML =
     `<span>Host: <b>${esc(tab.url === "about:blank" ? "none" : new URL(tab.url).hostname)}</b></span>` +
     `<span>Protocol: <b>${esc(tab.url.startsWith("https:") ? "https" : tab.url === "about:blank" ? "none" : "http")}</b></span>` +
@@ -203,7 +298,12 @@ function render() {
     `<span>Trust: <b>UNVERIFIED</b> (no scoring model connected)</span>`;
   const vpKey=tab.id+"|"+tab.url+"|"+(reloads.get(tab.id)??0);
   if($("viewport").dataset.key!==vpKey){ $("viewport").dataset.key=vpKey;
-  if (tab.url === "about:blank") {
+  const dlTab = downloadRefusalFor(tab.url);
+  if (dlTab) {
+    // hour-73: legacy tab on a download URL renders the refusal, never
+    // an iframe pointed at the file.
+    $("viewport").innerHTML = `<div class="empty"><h2>Download refused</h2><p>${esc(dlTab.reason)}</p></div>`;
+  } else if (tab.url === "about:blank") {
     $("viewport").innerHTML = `<div class="empty"><h2>No tab loaded</h2><p>Type an address above, or a search. Real pages load in a sandboxed frame; some sites refuse framing and will stay blank — that refusal is the site's, shown honestly.</p></div>`;
   } else {
     // D19: no referrer to framed sites; loading state names origin+path
@@ -211,19 +311,21 @@ function render() {
     // frame-refusing sites can fire load and stay blank, so say so.
     const label = safeOriginPath(tab.url);
     $("viewport").innerHTML =
-      `<p class="frame-status" role="status">Loading ${esc(label)} … if it stays blank the site may refuse framing.</p>` +
+      `<p class="frame-status" role="status">Loading ${esc(label)} … if it stays blank the site may refuse framing. Downloads from framed pages are blocked (sandboxed without downloads); only this shell\u2019s own exports download.</p>` +
       `<iframe title="web page" sandbox="allow-scripts allow-forms allow-popups" referrerpolicy="no-referrer" src="${esc(tab.url)}" data-reloads="${reloads.get(tab.id) ?? 0}"></iframe>`;
     const frame = $("viewport").querySelector?.("iframe");
     const note = $("viewport").querySelector?.(".frame-status");
     if (frame && note) {
       const key = vpKey;
       frame.addEventListener("load", () => { if ($("viewport").dataset.key === key)
-        note.textContent = `Frame load event received for ${label} — content not verified; a blank frame can still mean the site refused framing.`; });
+        note.textContent = `Frame load event received for ${label} — content not verified; a blank frame can still mean the site refused framing. Downloads from framed pages are blocked.`; });
       frame.addEventListener("error", () => { if ($("viewport").dataset.key === key)
         note.textContent = `Frame error for ${label} — the site may refuse framing or be unreachable.`; });
     }
   } }
-  $("messages").innerHTML = state.messages.filter(m=>m.tabId===state.activeTabId).length
+  $("messages").innerHTML = priv
+    ? `<p class="muted">Private tab: chat is refused here so nothing private is recorded. Switch to a normal tab to chat.</p>`
+    : state.messages.filter(m=>m.tabId===state.activeTabId).length
     ? state.messages.filter(m=>m.tabId===state.activeTabId).map(m => `<div class="msg ${m.role}"><b>${m.role === "user" ? "You" : "Local"}</b><p>${esc(m.text)}</p></div>`).join("")
     : `<p class="muted">No messages yet. No AI model connected; local measured analysis only.</p>`;
   $("approvals").innerHTML = state.approvals.length
@@ -256,6 +358,24 @@ function render() {
         <button data-act="bookmark-open" data-id="${bm.id}">Open</button>
         <button data-act="bookmark-remove" data-id="${bm.id}">Remove</button></div>`).join("")
     : `<p class="muted">No bookmarks yet.</p>`;
+  const histSorted = records.history.map((r, i) => [r, i])
+    .sort((a, b) => b[0].lastVisitedAt - a[0].lastVisitedAt || b[1] - a[1])
+    .map(([r]) => r);
+  $("history-list").innerHTML = histSorted.length
+    ? histSorted.slice(0, 50).map(h => `<div class="card"><b>${esc(h.title || new URL(h.url).hostname)}</b><p class="muted">${esc(h.url)} · ${h.visitCount} visit(s)</p>
+        <button data-act="history-open" data-id="${h.id}">Open</button>
+        <button data-act="history-remove" data-id="${h.id}">Remove</button></div>`).join("") +
+        (histSorted.length > 50 ? `<p class="muted">${histSorted.length - 50} older history record(s) not shown (first 50).</p>` : "")
+    : `<p class="muted">No history yet.</p>`;
+  $("vault-list").innerHTML = records.vault.length
+    ? records.vault.map(r => `<div class="card"><b>${esc(r.title || r.kind)}</b><p>${esc(r.text)}</p>
+        <button data-act="vault-remove" data-id="${r.id}">Remove</button></div>`).join("")
+    : `<p class="muted">No vault notes yet.</p>`;
+  $("downloads-list").innerHTML = downloadPlans.plans.length
+    ? downloadPlans.plans.map(p => `<div class="card"><b>${esc(new URL(p.url).pathname.split("/").pop())}</b>
+        <p class="muted">${esc(p.url)} · planned — not downloaded (native shell must re-confirm before fetching)</p>
+        <button data-act="download-remove" data-id="${p.id}">Remove plan</button></div>`).join("")
+    : `<p class="muted">No download plans yet.</p>`;
   $("build-log-entries").innerHTML =
     (state.buildLog.length ? state.buildLog.map(b =>
       `<div class="card"><b>${esc(b.buildId)}</b> ${esc(b.status)}<p>${esc(b.changed)}</p></div>`).join("")
@@ -270,8 +390,8 @@ function render() {
       : `Audit changed since export (${exportedAudit.entries} entries exported, ${state.audit.length} now) — export again before archiving.`)
     : "Export first: archive only replaces exactly what was exported, seeding a new chain with its head anchor. The shell cannot prove you saved the download — archiving is your assertion that you kept it.";
   $("status").textContent =
-    `Tabs ${state.tabs.length} · Bookmarks ${records.bookmarks.length} · Messages ${state.messages.length} · Approvals ${state.approvals.filter(x => x.status === "pending").length} pending` +
-    ` · Audit ${state.audit.length} entries, chain ${auditCheck.ok ? "verified" : "BROKEN"} · Cloud ${state.cloudEnabled ? "ON (opt-in)" : "OFF"}` +
+    `Tabs ${state.tabs.length} · History ${records.history.length} · Bookmarks ${records.bookmarks.length} · Vault ${records.vault.length} · Download plans ${downloadPlans.plans.length} · Messages ${state.messages.length} · Approvals ${state.approvals.filter(x => x.status === "pending").length} pending` +
+    ` · Audit ${state.audit.length} entries, chain ${auditCheck.ok ? "verified" : "BROKEN"} · Cloud ${state.cloudEnabled ? "ON (opt-in)" : "OFF"} · Private ${privateMode ? "ON (no-history, session only)" : priv ? "tab active (no-history, session only)" : privateTabs.size ? `${privateTabs.size} tab(s) in memory` : "OFF"}` +
     (loadNote ? ` · ${loadNote}` : "") + (state.lastNotice ? ` · ${state.lastNotice}` : "") +
     (state.lastError ? ` · Error: ${state.lastError}` : "");
   $("onboarding").style.display = state.onboardingDismissed ? "none" : ""; // D7 persisted
@@ -288,21 +408,48 @@ function render() {
 
 document.addEventListener("click", e => {
   const cmd = e.target.closest("[data-cmd]");
-  if (cmd) { paletteOpen = false; COMMANDS.find(c => c.id === cmd.dataset.cmd)?.run(); render(); return; }
+  if (cmd) { paletteOpen = false;
+    if (activePrivate() && !["vault", "log"].includes(cmd.dataset.cmd)) {
+      privateRefusal("command"); return; }
+    COMMANDS.find(c => c.id === cmd.dataset.cmd)?.run(); render(); return; }
   const b = e.target.closest("[data-act]");
   if (!b) return;
   const { act, id } = b.dataset;
-  if (act === "select") dispatch({ type: "SELECT_TAB", tabId: id });
-  if (act === "close") { addressDrafts.delete(id); dispatch({ type: "CLOSE_TAB", tabId: id }); }
+  if (act === "select-private") {
+    if (privateTabs.has(id)) { activePrivateId = id; loadNote = ""; render(); }
+    else { loadNote = "private tab not found (discarded)"; render(); } }
+  if (act === "close-private") {
+    privateTabs.delete(id); addressDrafts.delete(id); reloads.delete(id);
+    if (activePrivateId === id) activePrivateId = null;
+    loadNote = "private tab closed and discarded; nothing from it was saved";
+    render(); }
+  if (act === "select") { activePrivateId = null;
+    dispatch({ type: "SELECT_TAB", tabId: id }); }
+  if (act === "close") { addressDrafts.delete(id);
+    const closing = state.tabs.find(t => t.id === id);
+    dispatch({ type: "CLOSE_TAB", tabId: id });
+    // hour-85: capture only a successful normal-mode close.
+    if (closing && !state.lastError && !privateMode) {
+      closedTabs.push({ url: closing.url,
+        history: [...closing.history],
+        historyIndex: closing.historyIndex });
+      if (closedTabs.length > CLOSED_TABS_CAP) {
+        closedTabs.shift();
+        loadNote = `closed-tab stack full (max ${CLOSED_TABS_CAP}); oldest closed tab discarded`;
+      }
+      render();
+    } }
   if (act === "approve") approveWithBroker(id);
   if (act === "deny") dispatch({ type: "DECIDE_APPROVAL", id, decision: "denied" });
   if (act === "run-actor") runActor(id);
   if (act === "bookmark-open") {
+    if (activePrivate()) { privateRefusal("bookmark open"); return; }
     const bm = records.bookmarks.find(x => x.id === id);
     if (!bm) { loadNote = "bookmark refused: not found"; render(); }
-    else dispatch({ type: "NAVIGATE", tabId: state.activeTabId, input: bm.url });
+    else navigate(state.activeTabId, bm.url);
   }
   if (act === "bookmark-remove") {
+    if (recordsBlocked()) { privateRefusal("bookmark"); return; }
     if (state.audit.length >= SHELL_CAPS.audit) {
       loadNote = "bookmark refused: audit limit reached; export/archive first"; render();
     } else {
@@ -314,40 +461,199 @@ document.addEventListener("click", e => {
         loadNote = "bookmark removed"; render(); }
     }
   }
-  if (act === "chip") dispatch({ type: "SEND_CHAT", text: b.dataset.text });
+  if (act === "vault-remove") {
+    if (recordsBlocked()) { privateRefusal("vault"); return; }
+    if (state.audit.length >= SHELL_CAPS.audit) {
+      loadNote = "vault refused: audit limit reached; export/archive first"; render();
+    } else {
+      const r = removeRecord(records, "vault", id);
+      if (!r.ok) { loadNote = `vault refused: ${r.error}`; render(); }
+      else { records = r.state; persistRecords();
+        dispatch({ type: "VAULT_EVENT", event: "remove", vaultId: id,
+          count: records.vault.length });
+        loadNote = "vault note removed"; render(); }
+    }
+  }
+  if (act === "history-open") {
+    if (activePrivate()) { privateRefusal("history open"); return; }
+    const h = records.history.find(x => x.id === id);
+    if (!h) { loadNote = "history refused: not found"; render(); }
+    else navigate(state.activeTabId, h.url);
+  }
+  if (act === "history-remove") {
+    if (recordsBlocked()) { privateRefusal("history"); return; }
+    if (state.audit.length >= SHELL_CAPS.audit) {
+      loadNote = "history refused: audit limit reached; export/archive first"; render();
+    } else {
+      const r = removeRecord(records, "history", id);
+      if (!r.ok) { loadNote = `history refused: ${r.error}`; render(); }
+      else { records = r.state; persistRecords();
+        dispatch({ type: "HISTORY_EVENT", event: "remove", historyId: id,
+          count: records.history.length });
+        loadNote = "history record removed"; render(); }
+    }
+  }
+  if (act === "download-remove") {
+    if (recordsBlocked()) { privateRefusal("download plan"); return; }
+    if (state.audit.length >= SHELL_CAPS.audit) {
+      loadNote = "download plan refused: audit limit reached; export/archive first"; render();
+    } else {
+      const r = removeDownloadPlan(downloadPlans, id);
+      if (!r.ok) { loadNote = `download plan refused: ${r.error}`; render(); }
+      else { downloadPlans = r.state; persistDownloadPlans();
+        dispatch({ type: "DOWNLOAD_EVENT", event: "remove", downloadId: id,
+          count: downloadPlans.plans.length });
+        loadNote = "download plan removed (nothing was downloaded)"; render(); }
+    }
+  }
+  if (act === "chip") {
+    if (activePrivate()) { privateRefusal("chat"); return; }
+    dispatch({ type: "SEND_CHAT", text: b.dataset.text }); }
 });
-$("new-tab").onclick = () => dispatch({ type: "NEW_TAB" });
-const historyMove = type => () => { const id = state.activeTabId;
+$("new-tab").onclick = () => { activePrivateId = null;
+  dispatch({ type: "NEW_TAB" }); };
+// hour-85: restore pops only on success; a refused restore (core
+// strictness, tab/audit cap) keeps the entry and says why. Restore
+// records no history visit (like back/forward).
+$("reopen-tab").onclick = () => {
+  if (recordsBlocked()) { privateRefusal("reopen closed tab"); return; }
+  const tab = closedTabs[closedTabs.length - 1];
+  if (!tab) {
+    loadNote = "no closed tab to reopen (memory only; reload clears it)";
+    render(); return; }
+  dispatch({ type: "RESTORE_TAB", tab });
+  if (!state.lastError) {
+    closedTabs.pop();
+    loadNote = "closed tab reopened (page text was not restored)";
+    render();
+  } };
+$("new-private-tab").onclick = () => {
+  if (privateMode) { privateRefusal("private tab"); return; }
+  if (privateTabs.size >= 20) {
+    loadNote = "private tab refused: max 20 private tabs; close one first";
+    render(); return; }
+  const id = `priv-${++privateSeq}`;
+  privateTabs.set(id, { id, title: "New tab", url: "about:blank",
+    history: ["about:blank"], historyIndex: 0, pageText: "" });
+  activePrivateId = id;
+  loadNote = "private tab: nothing here is recorded or saved locally; closing or reloading discards it — searches still leave this device";
+  render(); };
+// hour-83: private navigation mirrors core NAVIGATE policy (same
+// normalizeAddress + download refusal) but dispatches nothing: no
+// audit, no history visit, no persist. Title is hostname only, and a
+// search title never carries the query.
+function navigatePrivate(input) {
+  const t = activePrivate(); if (!t) return;
+  const r = normalizeAddress(input);
+  if (!r.ok) { loadNote = `private navigation refused: ${r.error}`; render(); return; }
+  if (r.url.length > SHELL_CAPS.urlChars) {
+    loadNote = `private navigation refused: address too long (max ${SHELL_CAPS.urlChars} chars)`;
+    render(); return; }
+  const dl = r.search ? null : downloadRefusalFor(r.url);
+  if (dl) { loadNote = dl.reason; render(); return; }
+  if (t.historyIndex + 2 > SHELL_CAPS.history) {
+    loadNote = `private navigation refused: history limit reached (max ${SHELL_CAPS.history})`;
+    render(); return; }
+  t.history = t.history.slice(0, t.historyIndex + 1);
+  t.history.push(r.url); t.historyIndex++; t.url = r.url;
+  t.title = r.search ? "Search" : new URL(r.url).hostname;
+  const notices = [];
+  if (r.search) notices.push("search sent to DuckDuckGo — query leaves this device (private tab records nothing locally)");
+  if (r.warnings?.includes("credentials-in-url"))
+    notices.push("credentials in URL stripped — not stored or sent");
+  if (r.warnings?.includes("sensitive-params-stripped"))
+    notices.push("sensitive URL parameters stripped — not stored (signed links may not work)");
+  loadNote = notices.join("; ");
+  render();
+}
+function privateHistoryMove(type) {
+  const t = activePrivate(); if (!t) return;
+  const next = t.historyIndex + (type === "BACK" ? -1 : 1);
+  if (next < 0 || next >= t.history.length) {
+    loadNote = type === "BACK" ? "no earlier page" : "no later page";
+    render(); return; }
+  const dl = downloadRefusalFor(t.history[next]);
+  if (dl) { loadNote = dl.reason; render(); return; }
+  t.historyIndex = next; t.url = t.history[next];
+  t.title = t.url === "about:blank" ? "New tab"
+    : t.url.startsWith("https://duckduckgo.com/?q=") ? "Search"
+    : new URL(t.url).hostname;
+  loadNote = ""; render();
+}
+const historyMove = type => () => {
+  if (activePrivate()) { const id = activePrivateId;
+    privateHistoryMove(type);
+    if (!loadNote) { addressDrafts.delete(id); render(); } return; }
+  const id = state.activeTabId;
   dispatch({ type, tabId: id });
   if (!state.lastError) { addressDrafts.delete(id); render(); } };
 $("back").onclick = historyMove("BACK");
 $("forward").onclick = historyMove("FORWARD");
-$("reload").onclick = () => { reloads.set(state.activeTabId, (reloads.get(state.activeTabId) ?? 0) + 1); render(); };
-$("go").onclick = () => { const id = state.activeTabId;
-  dispatch({ type: "NAVIGATE", tabId: id, input: $("address").value });
+$("reload").onclick = () => { const id = activePrivateId ?? state.activeTabId;
+  reloads.set(id, (reloads.get(id) ?? 0) + 1); render(); };
+$("go").onclick = () => {
+  if (activePrivate()) { const id = activePrivateId;
+    navigatePrivate($("address").value);
+    addressDrafts.delete(id); render(); return; }
+  const id = state.activeTabId;
+  navigate(id, $("address").value);
   if (!state.lastError) { addressDrafts.delete(id); render(); } };
-$("address").addEventListener("input", e => { const tab = active();
+$("address").addEventListener("input", e => {
+  const tab = activePrivate() ?? active();
   if (e.target.value === canonicalAddress(tab)) addressDrafts.delete(tab.id);
   else addressDrafts.set(tab.id, e.target.value); });
 $("address").addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.isComposing) $("go").click();
-  if (e.key === "Escape") { addressDrafts.delete(state.activeTabId); render(); } });
+  if (e.key === "Escape") {
+    addressDrafts.delete(activePrivateId ?? state.activeTabId); render(); } });
 $("cloud-toggle").onclick = () => dispatch({ type: "SET_CLOUD", enabled: !state.cloudEnabled });
+// hour-69: enter snapshots the exact pre-private state+records in
+// memory; exit restores them and discards the private session whole
+// (drafts/tokens/queries cleared too). No dispatch/audit entry: an
+// audit entry for entering would itself persist the fact + timing,
+// and the private audit chain is discarded on exit regardless.
+$("private-toggle").onclick = () => {
+  for (const id of privateTabs.keys()) {
+    addressDrafts.delete(id); reloads.delete(id); }
+  privateTabs.clear(); activePrivateId = null;
+  if (!privateMode) {
+    privateSnapshot = JSON.parse(JSON.stringify({ state, records }));
+    privateMode = true;
+    loadNote = "private mode ON: nothing is recorded or saved locally; exiting or reloading discards this private session — searches still leave this device";
+    render(); return;
+  }
+  state = privateSnapshot.state; records = privateSnapshot.records;
+  privateSnapshot = null; privateMode = false;
+  addressDrafts.clear(); liveTokens.clear(); reloads.clear();
+  exportedAudit = null; vaultQuery = null; paletteOpen = false;
+  paletteQuery = ""; pageTextTabId = null; forcePageTextSync = true;
+  loadNote = "private session discarded; pre-private state restored, nothing from it was saved";
+  render();
+};
 $("palette-btn").onclick = () => { paletteOpen = true; render(); $("palette-input")?.focus(); };
 $("palette-input").addEventListener("input", e => { paletteQuery = e.target.value; render(); $("palette-input").focus(); });
 document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); paletteOpen = !paletteOpen; render(); if (paletteOpen) $("palette-input")?.focus(); }
   if (e.key === "Escape") { paletteOpen = false; render(); }
 });
-$("send").onclick = () => { dispatch({ type: "SEND_CHAT", text: $("chat-input").value }); $("chat-input").value = ""; };
+$("send").onclick = () => {
+  if (activePrivate()) { privateRefusal("chat"); return; }
+  dispatch({ type: "SEND_CHAT", text: $("chat-input").value }); $("chat-input").value = ""; };
 $("chat-input").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
-$("save-page-text").onclick = () => { forcePageTextSync = true;
+$("save-page-text").onclick = () => {
+  if (activePrivate()) { privateRefusal("page text"); return; }
+  forcePageTextSync = true;
   dispatch({ type: "SET_PAGE_TEXT", tabId: state.activeTabId, text: $("page-text").value }); };
-$("request-approval").onclick = () => { dispatch({ type: "REQUEST_APPROVAL", action: $("approval-action").value, detail: $("approval-detail").value, plan: $("approval-plan").value }); if (!state.lastError) { $("approval-action").value=""; $("approval-detail").value=""; $("approval-plan").value=""; } };
-// hour-31: history export, same pure pattern as audit export (no
-// dispatch/audit entry). Download when available, textarea fallback.
+$("request-approval").onclick = () => {
+  if (activePrivate()) { privateRefusal("approval"); return; }
+  dispatch({ type: "REQUEST_APPROVAL", action: $("approval-action").value, detail: $("approval-detail").value, plan: $("approval-plan").value }); if (!state.lastError) { $("approval-action").value=""; $("approval-detail").value=""; $("approval-plan").value=""; } };
+// hour-31/67: history-records export, same pure pattern as audit
+// export (no dispatch/audit entry). Real history store, not tab
+// history; cloud ON refuses whole. Download, textarea fallback.
 $("export-history").onclick = () => {
-  const r = buildHistoryExport(state, Date.now());
+  if (recordsBlocked()) { privateRefusal("history export"); return; }
+  const r = buildHistoryRecordsExport(
+    { ...records, cloudEnabled: state.cloudEnabled }, Date.now());
   if (!r.ok) { loadNote = `history export refused: ${r.reason}`; render(); return; }
   let downloaded = false;
   try {
@@ -368,6 +674,7 @@ $("export-history").onclick = () => {
 // search query (tab title "Search: …") never enters the store/export.
 // Audit-cap refusal happens before any mutation (no unaudited change).
 $("bookmark-tab").onclick = () => {
+  if (recordsBlocked()) { privateRefusal("bookmark"); return; }
   const tab = active();
   if (tab.url === "about:blank") {
     loadNote = "bookmark refused: no page loaded in active tab"; render(); return; }
@@ -382,17 +689,71 @@ $("bookmark-tab").onclick = () => {
     count: records.bookmarks.length });
   loadNote = `bookmarked ${new URL(tab.url).hostname}`; render();
 };
+// hour-60: save a vault note. Text/title are sanitized by the pure
+// records core (injection lines stripped); audit by id only, audit-cap
+// refusal before any mutation, dedupe is a no-op with no audit entry.
+$("save-vault-note").onclick = () => {
+  if (recordsBlocked()) { privateRefusal("vault"); return; }
+  if (state.audit.length >= SHELL_CAPS.audit) {
+    loadNote = "vault refused: audit limit reached; export/archive first"; render(); return; }
+  const r = addVaultRecord(records, { kind: "note",
+    title: $("vault-note-title").value, text: $("vault-note-text").value,
+    now: Date.now() });
+  if (!r.ok) { loadNote = `vault refused: ${r.error}`; render(); return; }
+  if (r.deduped) { loadNote = "already in vault"; render(); return; }
+  records = r.state; persistRecords();
+  dispatch({ type: "VAULT_EVENT", event: "add", vaultId: r.record.id,
+    count: records.vault.length });
+  $("vault-note-title").value = ""; $("vault-note-text").value = "";
+  loadNote = "vault note saved (local only)"; render();
+};
+// hour-63: clear all history records (tab back/forward history is
+// separate and untouched). Empty clear refused, no fabricated audit;
+// audit-cap refusal before any mutation.
+$("clear-history").onclick = () => {
+  if (recordsBlocked()) { privateRefusal("history"); return; }
+  if (!records.history.length) {
+    loadNote = "history refused: nothing to clear"; render(); return; }
+  if (state.audit.length >= SHELL_CAPS.audit) {
+    loadNote = "history refused: audit limit reached; export/archive first"; render(); return; }
+  const r = clearHistory(records);
+  records = r.state; persistRecords();
+  dispatch({ type: "HISTORY_EVENT", event: "clear", historyId: "all",
+    count: records.history.length });
+  loadNote = `history cleared: ${r.removed} record(s) removed (tab back/forward history untouched)`; render();
+};
+// hour-77: queue a download plan. Audit-cap refusal before mutation;
+// private refused; the address input is cleared on success so a pasted
+// signed URL does not linger on screen.
+$("plan-download").onclick = () => {
+  if (recordsBlocked()) { privateRefusal("download plan"); return; }
+  if (state.audit.length >= SHELL_CAPS.audit) {
+    loadNote = "download plan refused: audit limit reached; export/archive first"; render(); return; }
+  const r = addDownloadPlan(downloadPlans, $("download-url").value, Date.now());
+  if (!r.ok) { loadNote = `download plan refused: ${r.error}`; render(); return; }
+  downloadPlans = r.state; persistDownloadPlans();
+  dispatch({ type: "DOWNLOAD_EVENT", event: "add", downloadId: r.plan.id,
+    count: downloadPlans.plans.length });
+  $("download-url").value = "";
+  loadNote = `download planned (.${r.plan.extension} from ${r.plan.host}) — not downloaded; nothing fetched`; render();
+};
 $("vault-btn").onclick = () => { vaultQuery = $("vault-input").value; render(); };
 $("append-log").onclick = () => { dispatch({ type: "APPEND_BUILD_LOG", entry: { changed: $("log-changed").value } }); if (!state.lastError) $("log-changed").value = ""; };
 $("dismiss-onboarding").onclick = () => dispatch({ type: "DISMISS_ONBOARDING" }); // D7
-$("step-tab").onclick = () => dispatch({ type: "NEW_TAB" });
-$("step-ask").onclick = () => dispatch({ type: "SEND_CHAT", text: "Summarize this tab" });
-$("step-approve").onclick = () => dispatch({ type: "REQUEST_APPROVAL", action: "onboarding action", detail: "Approve or deny me in the queue" });
+$("step-tab").onclick = () => { activePrivateId = null;
+  dispatch({ type: "NEW_TAB" }); };
+$("step-ask").onclick = () => {
+  if (activePrivate()) { privateRefusal("chat"); return; }
+  dispatch({ type: "SEND_CHAT", text: "Summarize this tab" }); };
+$("step-approve").onclick = () => {
+  if (activePrivate()) { privateRefusal("approval"); return; }
+  dispatch({ type: "REQUEST_APPROVAL", action: "onboarding action", detail: "Approve or deny me in the queue" }); };
 
 // hour-25: export is pure (no dispatch, no audit entry — exporting
 // must not stale its own anchor). Download when available; otherwise
 // the export text lands in the textarea to copy/save manually.
 $("export-audit").onclick = () => {
+  if (recordsBlocked()) { privateRefusal("audit export"); return; }
   const r = buildAuditExport(state.audit, Date.now());
   if (!r.ok) { loadNote = `audit export refused: ${r.reason}`; render(); return; }
   exportedAudit = { head: r.head, entries: r.entries };
@@ -412,6 +773,7 @@ $("export-audit").onclick = () => {
   render();
 };
 $("archive-audit").onclick = () => {
+  if (recordsBlocked()) { privateRefusal("audit archive"); return; }
   if (!exportedAudit) { loadNote = "export the audit first — archive only replaces exactly what was exported"; render(); return; }
   if (exportedAudit.head !== auditHead(state.audit) || exportedAudit.entries !== state.audit.length) {
     loadNote = "audit changed since export (stale anchor) — export again before archiving"; render(); return; }
@@ -466,22 +828,22 @@ function wireVerifyFile(inputId, noteId, label, verifyText, maxBytes = 8_000_000
 }
 wireVerifyFile("audit-file", "audit-verify-note", "audit", verifyAuditText);
 
-// hour-35: history verify-only import, paste or file. No dispatch, no
-// audit entry, no restore/merge: an export can prove itself (digest +
-// every URL redacted), never rewrite live tab history. Relation is
-// digest equality with a fresh pure export of current tab history.
+// hour-35/67: history verify-only import, paste or file. No dispatch,
+// no audit, no restore/merge; old tab-history format is refused.
+// Relation is digest equality with a fresh history-records export.
 function verifyHistoryText(text, source) {
   const note = $("history-verify-note");
   const from = source ? ` (${source})` : "";
   if (typeof text !== "string" || !text.trim()) { note.textContent = `history verify refused${from}: empty export`; return; }
   if (text.length > 8_000_000) { note.textContent = `history verify refused${from}: export too large (max 8,000,000 chars)`; return; }
-  const r = verifyHistoryExport(text);
+  const r = verifyHistoryRecordsExport(text);
   if (!r.ok) { note.textContent = `history verify refused${from}: ${r.reason}`; return; }
-  const cur = buildHistoryExport(state, Date.now());
+  const cur = state.cloudEnabled ? { ok: false }
+    : buildHistoryRecordsExport({ ...records, cloudEnabled: false }, Date.now());
   const relation = cur.ok && cur.digest === r.digest
-    ? "matches current tab history exactly"
-    : "verified standalone; does not match current tab history (not imported)";
-  note.textContent = `history export verified${from}: ${r.entries} entries in ${r.tabs} tab(s), digest ${r.digest.slice(0, 12)}… — ${relation}. Nothing changed.`;
+    ? "matches current history records exactly"
+    : "verified standalone; does not match current history records (not imported)";
+  note.textContent = `history export verified${from}: ${r.entries} entries, digest ${r.digest.slice(0, 12)}… — ${relation}. Nothing changed.`;
 }
 $("verify-history").onclick = () => {
   const text = $("history-import").value ?? "";
@@ -490,10 +852,9 @@ $("verify-history").onclick = () => {
 };
 wireVerifyFile("history-file", "history-verify-note", "history", verifyHistoryText);
 
-// hour-43: vault verify-only import, paste or file. No dispatch, no
-// audit entry, no import: the shell has no vault store, so a redacted
-// metadata export proves itself standalone (digest + counts + no
-// content fields) and no relation to a live vault is claimed.
+// hour-43/60: vault verify-only import, paste or file. No dispatch,
+// no audit entry, no import; relation is digest equality with a fresh
+// pure metadata export of current vault notes (cloud OFF only).
 function verifyVaultText(text, source) {
   const note = $("vault-verify-note");
   const from = source ? ` (${source})` : "";
@@ -501,7 +862,12 @@ function verifyVaultText(text, source) {
   if (text.length > 8_000_000) { note.textContent = `vault verify refused${from}: export too large (max 8,000,000 chars)`; return; }
   const r = verifyVaultExport(text);
   if (!r.ok) { note.textContent = `vault verify refused${from}: ${r.reason}`; return; }
-  note.textContent = `vault export verified${from}: ${r.entries} entries, digest ${r.digest.slice(0, 12)}… — verified standalone (shell has no vault store; not imported). Nothing changed.`;
+  const cur = state.cloudEnabled ? { ok: false }
+    : buildVaultExport({ ...records, cloudEnabled: false }, Date.now());
+  const relation = cur.ok && cur.digest === r.digest
+    ? "matches current vault exactly"
+    : "verified standalone; does not match current vault (not imported)";
+  note.textContent = `vault export verified${from}: ${r.entries} entries, digest ${r.digest.slice(0, 12)}… — ${relation}. Nothing changed.`;
 }
 $("verify-vault").onclick = () => {
   const text = $("vault-import").value ?? "";
@@ -535,14 +901,16 @@ $("verify-bookmarks").onclick = () => {
 };
 wireVerifyFile("bookmarks-file", "bookmarks-verify-note", "bookmarks", verifyBookmarksText);
 
-// hour-58/59: records export, same pure pattern as audit/history
-// export (no dispatch/audit entry). Audit+history+bookmarks are real
-// state; vault section is honestly empty (no vault store yet, zero
-// entries disclosed, never invented). cloudEnabled is passed
+// hour-58/59/60/81: records export, same pure pattern as audit/history
+// export (no dispatch/audit entry). Audit+history+bookmarks+vault
+// metadata+download plans are real state (vault text/titles never in
+// the file; plans stay planned, never downloaded).
+// cloudEnabled is passed
 // truthfully: cloud ON refuses the whole bundle, never partial.
 $("export-records").onclick = () => {
+  if (recordsBlocked()) { privateRefusal("records export"); return; }
   const r = buildRecordsExport(state,
-    { ...records, cloudEnabled: state.cloudEnabled }, Date.now());
+    { ...records, cloudEnabled: state.cloudEnabled }, Date.now(), downloadPlans);
   if (!r.ok) { loadNote = `records export refused: ${r.reason}`; render(); return; }
   let downloaded = false;
   try {
@@ -554,13 +922,12 @@ $("export-records").onclick = () => {
     }
   } catch { downloaded = false; }
   if (!downloaded) $("records-export").value = r.text;
-  loadNote = `records export ${downloaded ? "downloaded" : "ready below (download unavailable)"}: audit ${r.entries.audit}, history ${r.entries.history}, bookmarks ${r.entries.bookmarks}, vault ${r.entries.vault} entries, digest ${r.digest.slice(0, 12)}…`;
+  loadNote = `records export ${downloaded ? "downloaded" : "ready below (download unavailable)"}: audit ${r.entries.audit}, history ${r.entries.history}, bookmarks ${r.entries.bookmarks}, vault ${r.entries.vault}, download plans ${r.entries.downloads} entries, digest ${r.digest.slice(0, 12)}…`;
   render();
 };
 
 // hour-53: records verify-only import, paste or file. No dispatch,
-// no audit entry, no import: the shell has no vault store yet,
-// so a bundle proves itself standalone (bundle digest + every section
+// no audit entry, no import: a bundle proves itself standalone (bundle digest + every section
 // re-verified by its own module + one export instant) and no relation
 // to live state is claimed. Cap is the core bundle cap, not the 8M
 // single-section cap, so a genuine large bundle is not refused.
@@ -571,7 +938,7 @@ function verifyRecordsText(text, source) {
   if (text.length > MAX_RECORDS_EXPORT_CHARS) { note.textContent = `records verify refused${from}: export too large (max ${MAX_RECORDS_EXPORT_CHARS.toLocaleString("en-US")} chars)`; return; }
   const r = verifyRecordsExport(text);
   if (!r.ok) { note.textContent = `records verify refused${from}: ${r.reason}`; return; }
-  note.textContent = `records export verified${from}: audit ${r.entries.audit}, history ${r.entries.history}, bookmarks ${r.entries.bookmarks}, vault ${r.entries.vault} entries, digest ${r.digest.slice(0, 12)}… — verified standalone (not imported). Nothing changed.`;
+  note.textContent = `records export verified${from}: audit ${r.entries.audit}, history ${r.entries.history}, bookmarks ${r.entries.bookmarks}, vault ${r.entries.vault}, download plans ${r.entries.downloads} entries, digest ${r.digest.slice(0, 12)}… — verified standalone (not imported). Nothing changed.`;
 }
 $("verify-records").onclick = () => {
   const text = $("records-import").value ?? "";
@@ -590,3 +957,47 @@ for(const [id,btn] of [["vault-input","vault-btn"],["approval-action","request-a
   $(id).addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing) $(btn).click();});
 $("palette").addEventListener("click",e=>{if(e.target===$("palette")){paletteOpen=false;render();}});
 $("palette-input").addEventListener("keydown",e=>{if(e.key==="Enter"){const c=COMMANDS.find(x=>x.label.toLowerCase().includes(paletteQuery.toLowerCase())); if(c){paletteOpen=false;c.run();render();}}});
+
+// hour-79: download plan export + verify-only import, paste or file.
+// Export is pure (no dispatch/audit entry), refused in private mode
+// like every export (hour-69). Verify never imports or changes
+// anything; relation is digest equality with a fresh pure export of
+// current plans. Exported plans stay "planned", never downloaded.
+$("export-downloads").onclick = () => {
+  if (recordsBlocked()) { privateRefusal("download plans export"); return; }
+  const r = buildDownloadPlansExport(downloadPlans, Date.now());
+  if (!r.ok) { loadNote = `download plans export refused: ${r.reason}`; render(); return; }
+  let downloaded = false;
+  try {
+    const a = document.createElement?.("a");
+    if (a && globalThis.URL?.createObjectURL && globalThis.Blob) {
+      a.href = URL.createObjectURL(new Blob([r.text], { type: "application/json" }));
+      a.download = `flow-browser-download-plans-${r.entries}-entries.json`;
+      a.click(); downloaded = true;
+    }
+  } catch { downloaded = false; }
+  if (!downloaded) $("downloads-export").value = r.text;
+  loadNote = downloaded
+    ? `download plans export downloaded: ${r.entries} entries, digest ${r.digest.slice(0, 12)}… (plans only — nothing was downloaded by planning)`
+    : `download plans export ready below (download unavailable): ${r.entries} entries, digest ${r.digest.slice(0, 12)}…`;
+  render();
+};
+function verifyDownloadsText(text, source) {
+  const note = $("downloads-verify-note");
+  const from = source ? ` (${source})` : "";
+  if (typeof text !== "string" || !text.trim()) { note.textContent = `download plans verify refused${from}: empty export`; return; }
+  if (text.length > 8_000_000) { note.textContent = `download plans verify refused${from}: export too large (max 8,000,000 chars)`; return; }
+  const r = verifyDownloadPlansExport(text);
+  if (!r.ok) { note.textContent = `download plans verify refused${from}: ${r.reason}`; return; }
+  const cur = buildDownloadPlansExport(downloadPlans, Date.now());
+  const relation = cur.ok && cur.digest === r.digest
+    ? "matches current download plans exactly"
+    : "verified standalone; does not match current download plans (not imported)";
+  note.textContent = `download plans export verified${from}: ${r.entries} entries, ${r.redactedUrls} redacted URL(s), digest ${r.digest.slice(0, 12)}… — ${relation}. Nothing changed; plans are still only planned, not downloaded.`;
+}
+$("verify-downloads").onclick = () => {
+  const text = $("downloads-import").value ?? "";
+  if (!text.trim()) { $("downloads-verify-note").textContent = "download plans verify refused: paste an export first"; return; }
+  verifyDownloadsText(text, "");
+};
+wireVerifyFile("downloads-file", "downloads-verify-note", "download plans", verifyDownloadsText);
