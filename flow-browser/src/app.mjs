@@ -527,6 +527,28 @@ $("reopen-tab").onclick = () => {
     loadNote = "closed tab reopened (page text was not restored)";
     render();
   } };
+// hour-87: duplicate the active tab. A private tab duplicates as a
+// new memory-only private tab (url+history only, cap 20, nothing
+// dispatched/persisted/audited); a normal tab goes through core
+// DUPLICATE_TAB (in global Private that state is session-only and
+// discarded on exit, like every private-mode change).
+$("duplicate-tab").onclick = () => {
+  const priv = activePrivate();
+  if (priv) {
+    if (privateTabs.size >= 20) {
+      loadNote = "duplicate refused: max 20 private tabs; close one first";
+      render(); return; }
+    const id = `priv-${++privateSeq}`;
+    privateTabs.set(id, { id, title: priv.title, url: priv.url,
+      history: [...priv.history], historyIndex: priv.historyIndex,
+      pageText: "" });
+    activePrivateId = id;
+    loadNote = "private tab duplicated in memory only; nothing recorded or saved";
+    render(); return; }
+  dispatch({ type: "DUPLICATE_TAB", tabId: state.activeTabId });
+  if (!state.lastError)
+    loadNote = "tab duplicated (page text was not copied)";
+  render(); };
 $("new-private-tab").onclick = () => {
   if (privateMode) { privateRefusal("private tab"); return; }
   if (privateTabs.size >= 20) {

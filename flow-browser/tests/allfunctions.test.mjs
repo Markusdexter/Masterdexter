@@ -86,7 +86,7 @@ const go = (b, addr) => { b.els.address.value = addr; b.els.go.click(); };
 test("presence: static control inventory is exactly the audited set", () => {
   const buttons = [...html.matchAll(/<button id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(buttons.sort(), ["append-log","archive-audit","back","bookmark-tab","clear-history","cloud-toggle","dismiss-onboarding",
-    "export-audit","export-downloads","export-history","export-records","forward","go","new-private-tab","new-tab","palette-btn","plan-download","private-toggle","reload","reopen-tab","request-approval","save-page-text",
+    "duplicate-tab","export-audit","export-downloads","export-history","export-records","forward","go","new-private-tab","new-tab","palette-btn","plan-download","private-toggle","reload","reopen-tab","request-approval","save-page-text",
     "save-vault-note","send","step-approve","step-ask","step-tab","vault-btn","verify-audit","verify-bookmarks","verify-downloads","verify-history","verify-records","verify-vault"].sort());
   const inputs = [...html.matchAll(/<input id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(inputs.sort(), ["address","approval-action","approval-detail","audit-file","bookmarks-file","download-url","downloads-file","history-file",
@@ -2420,4 +2420,121 @@ test("hour-85 reopen adversarial: forged restore refused, cap honest", async () 
   assert.match(b.els.viewport.innerHTML, /cap85-2\.example/,
     "oldest (cap85-1) was the disclosed discard");
   assert.match(b.els["reopen-tab"].textContent, /\(0\)/);
+});
+
+// hour-87 duplicate tab: copies url+history only (page text never,
+// title recomputed query-free), inserted after source, audit
+// ids/count only, no history visit; private tab duplicates as a new
+// memory-only private tab; global Private duplicate session-only.
+test("hour-87 duplicate tab: copy, private leak-free", async () => {
+  const b = await boot();
+  assert.ok(b.els["duplicate-tab"], "duplicate tab button exists");
+  go(b, "https://one87.example/a");
+  go(b, "https://two87.example/b");
+  b.els["page-text"].value = "pagetext87 marker words here";
+  b.els["save-page-text"].click();
+  const recordsBefore = b.storage.get("flow-browser-records-v1");
+  b.els["duplicate-tab"].click();
+  const st = b.state();
+  assert.equal(st.tabs.length, 2);
+  const copy = st.tabs.find(t => t.id === st.activeTabId);
+  assert.notEqual(copy.id, "tab-1");
+  assert.equal(st.tabs[1].id, copy.id, "inserted after source");
+  assert.equal(copy.url, "https://two87.example/b");
+  assert.deepEqual(copy.history,
+    ["about:blank", "https://one87.example/a", "https://two87.example/b"]);
+  assert.equal(copy.historyIndex, 2);
+  assert.equal(copy.pageText, "", "page text never copied");
+  assert.equal(copy.title, "two87.example");
+  assert.equal(st.tabs[0].pageText.includes("pagetext87"), true,
+    "source page text untouched");
+  assert.equal(b.storage.get("flow-browser-records-v1"), recordsBefore,
+    "duplicate records no history visit");
+  assert.ok(st.audit.some(e => e.kind === "tab-duplicate"));
+  assert.ok(!st.audit.filter(e => e.kind === "tab-duplicate")
+    .some(e => e.detail.includes("two87")), "audit carries no URL");
+  b.els.back.click();
+  assert.match(b.els.viewport.innerHTML, /one87\.example/,
+    "copy back-history works");
+  assert.equal(b.state().tabs[0].url, "https://two87.example/b",
+    "copy navigation does not move source");
+  // Search tab duplicate: title recomputed query-free.
+  b.clickAct("select", { id: "tab-1" });
+  go(b, "query87secret");
+  b.els["duplicate-tab"].click();
+  const st2 = b.state();
+  const searchCopy = st2.tabs.find(t => t.id === st2.activeTabId);
+  assert.equal(searchCopy.title, "Search");
+  assert.ok(searchCopy.url.includes("query87secret"),
+    "search address itself copied like ordinary tab history");
+  // Private tab duplicates as private, memory only.
+  b.els["new-private-tab"].click();
+  go(b, "https://priv87.example/");
+  go(b, "https://priv87b.example/");
+  const storageBefore = JSON.stringify([...b.storage]);
+  b.els["duplicate-tab"].click();
+  assert.equal((b.els.tabs.innerHTML
+    .match(/data-act="select-private"/g) || []).length, 2,
+    "two private tabs after duplicate");
+  assert.match(b.els.viewport.innerHTML, /priv87b\.example/);
+  b.els.back.click();
+  assert.match(b.els.viewport.innerHTML, /priv87\.example/,
+    "private copy back-history works");
+  assert.equal(JSON.stringify([...b.storage]), storageBefore,
+    "private duplicate persisted/audited nothing");
+  for (const [k, v] of b.storage)
+    assert.ok(!String(v).includes("priv87"), `priv87 leaked into ${k}`);
+  // Global Private duplicate stays session-only, discarded on exit.
+  const normalCount = b.state().tabs.length;
+  b.els["private-toggle"].click();
+  go(b, "https://privmode87.example/");
+  b.els["duplicate-tab"].click();
+  assert.match(b.els.viewport.innerHTML, /privmode87\.example/);
+  b.els["private-toggle"].click();
+  assert.equal(b.state().tabs.length, normalCount,
+    "private-mode duplicate discarded on exit");
+  for (const [k, v] of b.storage)
+    assert.ok(!String(v).includes("privmode87"),
+      `privmode87 leaked into ${k}`);
+});
+
+// hour-87 adversarial: core DUPLICATE_TAB refuses forged/unknown
+// whole (no mutation, no audit); history copy is independent; cap.
+test("hour-87 duplicate adversarial: forged refused, cap honest", () => {
+  let s = createShellState(1000);
+  s = shellReduce(s, { type: "NAVIGATE", input: "https://ok87.example/p",
+    now: 1100 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1200 });
+  const auditLen = s.audit.length;
+  for (const tabId of [undefined, null, 42, {}, [], "tab-999", ""]) {
+    const r = shellReduce(s, { type: "DUPLICATE_TAB", tabId, now: 2000 });
+    assert.match(r.lastError, /duplicate refused|tab not found/i,
+      `tabId=${JSON.stringify(tabId)}`);
+    assert.equal(r.tabs.length, 2, "no tab added");
+    assert.equal(r.audit.length, auditLen, "no audit entry");
+  }
+  for (const now of [undefined, NaN, -1, Infinity]) {
+    const r = shellReduce(s,
+      { type: "DUPLICATE_TAB", tabId: "tab-1", now });
+    assert.match(r.lastError, /duplicate refused/i, `now=${now}`);
+    assert.equal(r.tabs.length, 2);
+  }
+  const r = shellReduce(s, { type: "DUPLICATE_TAB", tabId: "tab-1",
+    now: 2000 });
+  assert.equal(r.lastError, "");
+  assert.equal(r.tabs.length, 3);
+  assert.equal(r.tabs[1].url, "https://ok87.example/p",
+    "inserted after source, before tab-2");
+  assert.equal(r.activeTabId, r.tabs[1].id);
+  r.tabs[1].history.push("https://mutated87.example/");
+  assert.ok(!r.tabs[0].history.includes("https://mutated87.example/"),
+    "history arrays independent");
+  // Tab cap: 200 tabs refuse duplicate whole.
+  const full = createShellState(1000);
+  while (full.tabs.length < 200)
+    full.tabs.push({ ...full.tabs[0], id: `tab-x${full.tabs.length}` });
+  const capped = shellReduce(full,
+    { type: "DUPLICATE_TAB", tabId: "tab-1", now: 2000 });
+  assert.match(capped.lastError, /tab limit/i);
+  assert.equal(capped.tabs.length, 200);
 });

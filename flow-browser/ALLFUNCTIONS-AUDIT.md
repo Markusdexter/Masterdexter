@@ -506,3 +506,19 @@ recorded, back/forward works after restore. Reload clears stack.
 Hour 84 left no log entry; baseline re-measured 185/185.
 Suite 187/187 x2. WARN stays (plan only, no fetch/download manager;
 Tauri/Rust + local AI absent, Manager PC retest deciding).
+
+## hour-87 duplicate tab (2026-12-21 13:00 CET)
+Header "Duplicate tab" (duplicate-tab); inventory pins updated
+deliberately. Core DUPLICATE_TAB strict: existing string tabId,
+finite now, tab/audit caps; forged/unknown refused whole (no
+mutation/audit). Copy inserted after source, becomes active, url +
+history/historyIndex copied (independent array), page text never
+copied, title recomputed (search = query-free "Search"), audit
+tab-duplicate from/to/count only, no history visit recorded, source
+unmoved by copy back-navigation. Private tab duplicates as a new
+memory-only private tab (cap 20, storage byte-identical, back-
+history works); global Private duplicate session-only, discarded
+on exit, no storage leak. Hour 86 left no log entry; baseline
+re-measured 187/187. Suite 189/189 x2. WARN stays (plan only, no
+fetch/download manager; Tauri/Rust + local AI absent, Manager PC
+retest deciding).

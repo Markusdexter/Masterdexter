@@ -152,6 +152,13 @@ or restored into live evidence. Sensitive-action
   and tabs closed in Private mode never enter the stack, reopening
   is refused while private, a restore records no history visit, and
   reloading clears the stack.
+  Duplicate tab (hour-87): "Duplicate tab" copies the active tab's
+  address + back/forward history into a new tab right after it.
+  Page text is never copied and the title is recomputed (a search
+  duplicate is just "Search"); no history visit is recorded and the
+  audit entry carries ids/count only. A private tab duplicates as a
+  new memory-only private tab (cap 20); in Private mode the duplicate
+  is session-only and discarded on exit.
   Downloads (hour-73): framed pages are sandboxed without downloads,
   so direct navigation to a known non-renderable download extension
   (.zip/.msi/.dmg/…) is refused with the reason shown instead of a

@@ -234,6 +234,31 @@ export function shellReduce(state, action) {
         evidence: `tab=${id} tabs=${s.tabs.length} history=${t.history.length}` }, auditNow);
       break;
     }
+    case "DUPLICATE_TAB": {
+      // hour-87: copy url+back/forward history only, inserted after
+      // the source. Page text is never copied and the title is
+      // recomputed (search query-free), so duplicating cannot widen
+      // what is stored. Forged/unknown tabId or invalid time refuses
+      // whole, no mutation/audit.
+      const srcIdx = typeof action.tabId === "string"
+        ? s.tabs.findIndex(t => t.id === action.tabId) : -1;
+      if (srcIdx < 0) { s.lastError = "duplicate refused: tab not found"; break; }
+      if (!Number.isFinite(action.now) || action.now < 0)
+        { s.lastError = "duplicate refused: invalid time"; break; }
+      if (capped("tab", s.tabs.length + 1, SHELL_CAPS.tabs)) break;
+      const src = s.tabs[srcIdx];
+      const id = `tab-${++s.counters.tab}`;
+      const title = src.url === "about:blank" ? "New tab"
+        : src.url.startsWith("https://duckduckgo.com/?q=") ? "Search"
+        : new URL(src.url).hostname;
+      s.tabs.splice(srcIdx + 1, 0, { id, title, url: src.url,
+        history: [...src.history], historyIndex: src.historyIndex,
+        pageText: "", createdAt: action.now });
+      s.activeTabId = id;
+      s.audit = appendAudit(s.audit, { kind: "tab-duplicate", detail: id,
+        evidence: `from=${src.id} tab=${id} tabs=${s.tabs.length}` }, auditNow);
+      break;
+    }
     case "SELECT_TAB":
       if (!s.tabs.some(t => t.id === action.tabId)) s.lastError = "tab not found";
       else if (s.activeTabId !== action.tabId) {

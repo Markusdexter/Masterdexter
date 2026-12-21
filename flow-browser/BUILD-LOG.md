@@ -1544,3 +1544,37 @@ status: WARN
 - Next hour-86: push read-back; then final-summary prep / remaining
   queue by evidence (loop ends 2026-12-21 20:00 CET).
 status: WARN
+
+## hour-87 duplicate tab — claimed 2026-12-21 13:00 CET
+Files: src/core.mjs, src/app.mjs, index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: duplicate active tab copies url+back/forward history only,
+inserted after source, becomes active; page text never copied, title
+recomputed (search query-free); audit tab-duplicate ids/count only,
+no history visit; private tab duplicates as a new memory-only
+private tab (cap 20, nothing persisted/audited); global Private
+duplicate stays session-only and is discarded on exit; core
+DUPLICATE_TAB strict (existing tabId, finite now, tab/audit caps,
+forged refused whole); branch-only batch push after, no main
+without per-action; WARN. Hours 86 left no log entry; baseline
+re-measured 187/187 at hour-87 start. rustc/cargo/ollama/llama-cli
+absent (measured).
+status: WARN
+- RED first: hour-87 tests failed (duplicate-tab button missing,
+  DUPLICATE_TAB unknown action).
+- GREEN: hour-87 2/2 (copy after source, url+history, page text
+  never copied, search title query-free, audit ids/count only, no
+  history visit, source unmoved; private duplicate memory-only
+  storage byte-identical; global Private duplicate discarded on
+  exit; adversarial forged/unknown tabId + invalid times refused
+  whole, history arrays independent, 200-tab cap refused);
+  inventory pins updated deliberately. Full suite 189/189 x2.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm. Tauri/Rust + local AI absent (measured),
+  Windows WebView2 = Manager PC retest. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, main 89c13e08 to re-verify, stage
+  sync + secret grep first).
+- Next hour-88: push read-back; then final-summary prep / remaining
+  queue by evidence (loop ends 2026-12-21 20:00 CET).
+status: WARN
