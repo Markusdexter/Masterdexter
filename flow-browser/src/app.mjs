@@ -265,11 +265,11 @@ function render() {
   const auditCheck = verifyAudit(state.audit);
   $("tabs").innerHTML = state.tabs.map(t =>
     `<span class="tab ${!priv && t.id === state.activeTabId ? "on" : ""}">
-       <button data-act="select" data-id="${t.id}">${esc(t.title)}</button>
+       <button data-act="select" data-id="${t.id}">${t.pinned ? "Pinned tab: " : ""}${esc(t.title)}</button>
        <button data-act="close" data-id="${t.id}" aria-label="Close tab">×</button></span>`).join("") +
     [...privateTabs.values()].map(t =>
     `<span class="tab ${priv && t.id === priv.id ? "on" : ""}">
-       <button data-act="select-private" data-id="${t.id}">Private tab: ${esc(t.title)}</button>
+       <button data-act="select-private" data-id="${t.id}">${t.pinned ? "Pinned private tab: " : "Private tab: "}${esc(t.title)}</button>
        <button data-act="close-private" data-id="${t.id}" aria-label="Close private tab">×</button></span>`).join("");
   $("address").value = addressDrafts.has(tab.id) ? addressDrafts.get(tab.id)
     : canonicalAddress(tab);
@@ -291,6 +291,7 @@ function render() {
     ? "Exit private (discard session)" : "Private (no-history)";
   $("reopen-tab").textContent =
     `Reopen closed tab (${closedTabs.length})`;
+  $("pin-tab").textContent = tab.pinned ? "Unpin tab" : "Pin tab";
   $("insights").innerHTML =
     `<span>Host: <b>${esc(tab.url === "about:blank" ? "none" : new URL(tab.url).hostname)}</b></span>` +
     `<span>Protocol: <b>${esc(tab.url.startsWith("https:") ? "https" : tab.url === "about:blank" ? "none" : "http")}</b></span>` +
@@ -419,6 +420,10 @@ document.addEventListener("click", e => {
     if (privateTabs.has(id)) { activePrivateId = id; loadNote = ""; render(); }
     else { loadNote = "private tab not found (discarded)"; render(); } }
   if (act === "close-private") {
+    // hour-89: pinned private tab is close-protected until unpinned.
+    if (privateTabs.get(id)?.pinned) {
+      loadNote = "close refused: private tab is pinned; unpin it first";
+      render(); return; }
     privateTabs.delete(id); addressDrafts.delete(id); reloads.delete(id);
     if (activePrivateId === id) activePrivateId = null;
     loadNote = "private tab closed and discarded; nothing from it was saved";
@@ -541,13 +546,179 @@ $("duplicate-tab").onclick = () => {
     const id = `priv-${++privateSeq}`;
     privateTabs.set(id, { id, title: priv.title, url: priv.url,
       history: [...priv.history], historyIndex: priv.historyIndex,
-      pageText: "" });
+      pageText: "", pinned: false });
     activePrivateId = id;
     loadNote = "private tab duplicated in memory only; nothing recorded or saved";
     render(); return; }
   dispatch({ type: "DUPLICATE_TAB", tabId: state.activeTabId });
   if (!state.lastError)
     loadNote = "tab duplicated (page text was not copied)";
+  render(); };
+// hour-88: move the active tab left/right. A private tab reorders
+// within the privateTabs Map only (memory-only: nothing dispatched/
+// persisted/audited); a normal tab goes through core MOVE_TAB (in
+// global Private that state is session-only, discarded on exit).
+// Edge moves change nothing and say so.
+const moveTab = direction => {
+  const priv = activePrivate();
+  if (priv) {
+    const entries = [...privateTabs.entries()];
+    const idx = entries.findIndex(([id]) => id === priv.id);
+    const to = idx + direction;
+    if (to >= 0 && to < entries.length
+        && Boolean(entries[idx][1].pinned) !== Boolean(entries[to][1].pinned)) {
+      loadNote = "move refused: pinned private tabs stay in the pinned group; unpin to move it out (memory only; nothing recorded)";
+      render(); return; }
+    if (to < 0 || to >= entries.length) {
+      loadNote = `move refused: private tab already at the ${direction < 0 ? "left" : "right"} edge (memory only; nothing recorded)`;
+      render(); return; }
+    [entries[idx], entries[to]] = [entries[to], entries[idx]];
+    privateTabs.clear();
+    for (const [id, tab] of entries) privateTabs.set(id, tab);
+    loadNote = "private tab moved in memory only; nothing recorded or saved";
+    render(); return; }
+  dispatch({ type: "MOVE_TAB", tabId: state.activeTabId, direction });
+  loadNote = state.lastError ? ""
+    : privateMode ? "tab moved (private mode: session only, discarded on exit)"
+    : "tab moved";
+  render(); };
+$("move-tab-left").onclick = () => moveTab(-1);
+$("move-tab-right").onclick = () => moveTab(1);
+// hour-89: pin/unpin the active tab. A private tab pins in memory
+// only (pinned group first within privateTabs; nothing dispatched/
+// persisted/audited); a normal tab goes through core SET_TAB_PINNED
+// (in global Private that state is session-only, discarded on exit).
+$("pin-tab").onclick = () => {
+  const priv = activePrivate();
+  if (priv) {
+    priv.pinned = !priv.pinned;
+    const entries = [...privateTabs.entries()]
+      .filter(([id]) => id !== priv.id);
+    const at = entries.filter(([, x]) => x.pinned).length;
+    entries.splice(at, 0, [priv.id, priv]);
+    privateTabs.clear();
+    for (const [id, tab] of entries) privateTabs.set(id, tab);
+    loadNote = priv.pinned
+      ? "private tab pinned in memory only; nothing recorded or saved"
+      : "private tab unpinned in memory only; nothing recorded or saved";
+    render(); return; }
+  const cur = state.tabs.find(x => x.id === state.activeTabId);
+  dispatch({ type: "SET_TAB_PINNED", tabId: state.activeTabId,
+    pinned: !(cur?.pinned === true) });
+  loadNote = state.lastError ? ""
+    : privateMode ? "tab pin changed (private mode: session only, discarded on exit)"
+    : cur?.pinned ? "tab unpinned" : "tab pinned (pinned tabs stay first and cannot be closed until unpinned)";
+  render(); };
+// hour-90: close other tabs. A private tab closes other unpinned
+// private tabs only (memory-only; normal tabs untouched, nothing
+// dispatched/persisted/audited); a normal tab goes through core
+// CLOSE_OTHER_TABS (keeps active + pinned) and successfully closed
+// normal tabs enter the reopen stack like a single close (never in
+// global Private, where the state is session-only).
+$("close-other-tabs").onclick = () => {
+  const priv = activePrivate();
+  if (priv) {
+    const closing = [...privateTabs.values()]
+      .filter(t => t.id !== priv.id && !t.pinned);
+    if (!closing.length) {
+      loadNote = "no other closable private tabs (pinned private tabs are kept; memory only, nothing recorded)";
+      render(); return; }
+    for (const t of closing) {
+      privateTabs.delete(t.id); addressDrafts.delete(t.id);
+      reloads.delete(t.id); }
+    loadNote = `closed ${closing.length} other private tab(s) in memory only; nothing recorded or saved`;
+    render(); return; }
+  const before = state.tabs;
+  dispatch({ type: "CLOSE_OTHER_TABS", tabId: state.activeTabId });
+  if (!state.lastError) {
+    const kept = new Set(state.tabs.map(t => t.id));
+    const closing = before.filter(t => !kept.has(t.id));
+    let discarded = false;
+    if (!privateMode) for (const t of closing) {
+      addressDrafts.delete(t.id); reloads.delete(t.id);
+      closedTabs.push({ url: t.url, history: [...t.history],
+        historyIndex: t.historyIndex });
+      if (closedTabs.length > CLOSED_TABS_CAP) {
+        closedTabs.shift(); discarded = true; } }
+    loadNote = `closed ${closing.length} other tab(s); pinned tabs kept`
+      + (privateMode ? " (private mode: session only, discarded on exit)"
+         : discarded ? `; closed-tab stack full (max ${CLOSED_TABS_CAP}), oldest closed tab discarded`
+         : "; reopen closed tab can restore them");
+  }
+  render(); };
+// hour-91: close tabs to the right of the active tab. Private:
+// unpinned private tabs after the active private tab only
+// (memory-only; normal untouched). Normal: core
+// CLOSE_TABS_TO_RIGHT; closed tabs enter the reopen stack (never
+// in global Private, where state is session-only).
+$("close-tabs-right").onclick = () => {
+  const priv = activePrivate();
+  if (priv) {
+    const entries = [...privateTabs.values()];
+    const idx = entries.findIndex(t => t.id === priv.id);
+    const closing = entries.slice(idx + 1).filter(t => !t.pinned);
+    if (!closing.length) {
+      loadNote = "no closable private tabs to the right (pinned private tabs are kept; memory only, nothing recorded)";
+      render(); return; }
+    for (const t of closing) {
+      privateTabs.delete(t.id); addressDrafts.delete(t.id);
+      reloads.delete(t.id); }
+    loadNote = `closed ${closing.length} private tab(s) to the right in memory only; nothing recorded or saved`;
+    render(); return; }
+  const before = state.tabs;
+  dispatch({ type: "CLOSE_TABS_TO_RIGHT", tabId: state.activeTabId });
+  if (!state.lastError) {
+    const kept = new Set(state.tabs.map(t => t.id));
+    const closing = before.filter(t => !kept.has(t.id));
+    let discarded = false;
+    if (!privateMode) for (const t of closing) {
+      addressDrafts.delete(t.id); reloads.delete(t.id);
+      closedTabs.push({ url: t.url, history: [...t.history],
+        historyIndex: t.historyIndex });
+      if (closedTabs.length > CLOSED_TABS_CAP) {
+        closedTabs.shift(); discarded = true; } }
+    loadNote = `closed ${closing.length} tab(s) to the right; pinned tabs kept`
+      + (privateMode ? " (private mode: session only, discarded on exit)"
+         : discarded ? `; closed-tab stack full (max ${CLOSED_TABS_CAP}), oldest closed tab discarded`
+         : "; reopen closed tab can restore them");
+  }
+  render(); };
+// hour-93: close tabs to the left of the active tab. Private:
+// unpinned private tabs before the active private tab only
+// (memory-only; normal untouched). Normal: core
+// CLOSE_TABS_TO_LEFT; closed tabs enter the reopen stack (never
+// in global Private, where state is session-only).
+$("close-tabs-left").onclick = () => {
+  const priv = activePrivate();
+  if (priv) {
+    const entries = [...privateTabs.values()];
+    const idx = entries.findIndex(t => t.id === priv.id);
+    const closing = entries.slice(0, idx).filter(t => !t.pinned);
+    if (!closing.length) {
+      loadNote = "no closable private tabs to the left (pinned private tabs are kept; memory only, nothing recorded)";
+      render(); return; }
+    for (const t of closing) {
+      privateTabs.delete(t.id); addressDrafts.delete(t.id);
+      reloads.delete(t.id); }
+    loadNote = `closed ${closing.length} private tab(s) to the left in memory only; nothing recorded or saved`;
+    render(); return; }
+  const before = state.tabs;
+  dispatch({ type: "CLOSE_TABS_TO_LEFT", tabId: state.activeTabId });
+  if (!state.lastError) {
+    const kept = new Set(state.tabs.map(t => t.id));
+    const closing = before.filter(t => !kept.has(t.id));
+    let discarded = false;
+    if (!privateMode) for (const t of closing) {
+      addressDrafts.delete(t.id); reloads.delete(t.id);
+      closedTabs.push({ url: t.url, history: [...t.history],
+        historyIndex: t.historyIndex });
+      if (closedTabs.length > CLOSED_TABS_CAP) {
+        closedTabs.shift(); discarded = true; } }
+    loadNote = `closed ${closing.length} tab(s) to the left; pinned tabs kept`
+      + (privateMode ? " (private mode: session only, discarded on exit)"
+         : discarded ? `; closed-tab stack full (max ${CLOSED_TABS_CAP}), oldest closed tab discarded`
+         : "; reopen closed tab can restore them");
+  }
   render(); };
 $("new-private-tab").onclick = () => {
   if (privateMode) { privateRefusal("private tab"); return; }
@@ -556,7 +727,8 @@ $("new-private-tab").onclick = () => {
     render(); return; }
   const id = `priv-${++privateSeq}`;
   privateTabs.set(id, { id, title: "New tab", url: "about:blank",
-    history: ["about:blank"], historyIndex: 0, pageText: "" });
+    history: ["about:blank"], historyIndex: 0, pageText: "",
+    pinned: false });
   activePrivateId = id;
   loadNote = "private tab: nothing here is recorded or saved locally; closing or reloading discards it — searches still leave this device";
   render(); };

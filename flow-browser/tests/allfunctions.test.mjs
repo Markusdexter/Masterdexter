@@ -86,7 +86,7 @@ const go = (b, addr) => { b.els.address.value = addr; b.els.go.click(); };
 test("presence: static control inventory is exactly the audited set", () => {
   const buttons = [...html.matchAll(/<button id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(buttons.sort(), ["append-log","archive-audit","back","bookmark-tab","clear-history","cloud-toggle","dismiss-onboarding",
-    "duplicate-tab","export-audit","export-downloads","export-history","export-records","forward","go","new-private-tab","new-tab","palette-btn","plan-download","private-toggle","reload","reopen-tab","request-approval","save-page-text",
+    "close-other-tabs","close-tabs-left","close-tabs-right","duplicate-tab","export-audit","export-downloads","export-history","export-records","forward","go","move-tab-left","move-tab-right","new-private-tab","pin-tab","new-tab","palette-btn","plan-download","private-toggle","reload","reopen-tab","request-approval","save-page-text",
     "save-vault-note","send","step-approve","step-ask","step-tab","vault-btn","verify-audit","verify-bookmarks","verify-downloads","verify-history","verify-records","verify-vault"].sort());
   const inputs = [...html.matchAll(/<input id="([\w-]+)"/g)].map(m => m[1]);
   assert.deepEqual(inputs.sort(), ["address","approval-action","approval-detail","audit-file","bookmarks-file","download-url","downloads-file","history-file",
@@ -2537,4 +2537,672 @@ test("hour-87 duplicate adversarial: forged refused, cap honest", () => {
     { type: "DUPLICATE_TAB", tabId: "tab-1", now: 2000 });
   assert.match(capped.lastError, /tab limit/i);
   assert.equal(capped.tabs.length, 200);
+});
+
+// hour-88 move active tab left/right: reorder only — url/history/
+// pageText/title and active tab preserved, audit ids/positions/count
+// only, no history visit; edge refusal honest with no mutation/audit;
+// private tab reorders memory-only; global Private move session-only.
+test("hour-88 move tab: reorder, edge, private leak-free", async () => {
+  const b = await boot();
+  assert.ok(b.els["move-tab-left"], "move-tab-left button exists");
+  assert.ok(b.els["move-tab-right"], "move-tab-right button exists");
+  go(b, "https://one88.example/a");
+  b.els["new-tab"].click(); go(b, "https://two88.example/b");
+  b.els["new-tab"].click(); go(b, "https://three88.example/c");
+  b.clickAct("select", { id: "tab-2" });
+  const recordsBefore = b.storage.get("flow-browser-records-v1");
+  const histBefore = b.state().tabs.map(t => [...t.history]);
+  b.els["move-tab-left"].click();
+  let st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-2", "tab-1", "tab-3"]);
+  assert.equal(st.activeTabId, "tab-2", "moved tab stays active");
+  assert.deepEqual(st.tabs.map(t => t.url),
+    ["https://two88.example/b", "https://one88.example/a",
+     "https://three88.example/c"], "urls untouched by reorder");
+  assert.deepEqual(st.tabs.map(t => t.history),
+    [histBefore[1], histBefore[0], histBefore[2]], "histories untouched");
+  assert.match(b.els.status.textContent, /moved/i);
+  assert.equal(b.storage.get("flow-browser-records-v1"), recordsBefore,
+    "move records no history visit");
+  const moves = st.audit.filter(e => e.kind === "tab-move");
+  assert.equal(moves.length, 1);
+  assert.ok(!moves.some(e => /one88|two88|three88/.test(
+    e.detail + e.evidence)), "audit carries ids/positions only, no url");
+  b.els["move-tab-right"].click();
+  b.els["move-tab-right"].click();
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-1", "tab-3", "tab-2"]);
+  assert.equal(st.activeTabId, "tab-2");
+  // Edge: already rightmost — honest refusal, no mutation, no audit.
+  const auditLen = st.audit.length;
+  b.els["move-tab-right"].click();
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-1", "tab-3", "tab-2"],
+    "edge move mutates nothing");
+  assert.equal(st.audit.length, auditLen, "edge move adds no audit entry");
+  assert.match(b.els.status.textContent, /already at the right edge/i);
+  // Private tabs reorder in memory only.
+  b.els["new-private-tab"].click(); go(b, "https://priva88.example/");
+  b.els["new-private-tab"].click(); go(b, "https://privb88.example/");
+  const storageBefore = JSON.stringify([...b.storage]);
+  const auditBefore = b.state().audit.length;
+  const privOrder = () => [...b.els.tabs.innerHTML
+    .matchAll(/Private tab: ([\w.]+)/g)].map(m => m[1]);
+  assert.deepEqual(privOrder(), ["priva88.example", "privb88.example"]);
+  b.els["move-tab-left"].click();
+  assert.deepEqual(privOrder(), ["privb88.example", "priva88.example"],
+    "private tab moved left in memory");
+  assert.match(b.els.viewport.innerHTML, /privb88\.example/,
+    "moved private tab stays active");
+  assert.match(b.els.status.textContent, /memory only/i);
+  b.els["move-tab-left"].click();
+  assert.deepEqual(privOrder(), ["privb88.example", "priva88.example"],
+    "private edge move changes nothing");
+  assert.match(b.els.status.textContent, /already at the left edge/i);
+  assert.equal(JSON.stringify([...b.storage]), storageBefore,
+    "private move persisted/audited nothing (storage byte-identical)");
+  assert.equal(b.state().audit.length, auditBefore, "no audit leak");
+  for (const [k, v] of b.storage)
+    assert.ok(!/priva88|privb88/.test(String(v)),
+      `private marker leaked into ${k}`);
+  // Global Private move is session-only, discarded on exit.
+  b.clickAct("select", { id: "tab-3" });
+  const orderBefore = b.state().tabs.map(t => t.id);
+  b.els["private-toggle"].click();
+  b.els["move-tab-left"].click();
+  assert.match(b.els.status.textContent, /session only|moved/i);
+  b.els["private-toggle"].click();
+  assert.deepEqual(b.state().tabs.map(t => t.id), orderBefore,
+    "private-mode move discarded on exit");
+});
+
+// hour-88 adversarial: core MOVE_TAB refuses forged tabId/direction/
+// time whole (deep-equal except lastError, audit unchanged); edge and
+// audit-cap refuse with no mutation; metamorphic left-then-right
+// restores order; moving a non-active tab keeps the active tab.
+test("hour-88 move adversarial: forged refused, metamorphic", () => {
+  let s = createShellState(1000);
+  s = shellReduce(s, { type: "NAVIGATE",
+    input: "https://ok88.example/p", now: 1100 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1200 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1300 });
+  const sameExceptError = r => assert.deepEqual(
+    { ...r, lastError: "" }, { ...s, lastError: "" });
+  for (const tabId of [undefined, null, 42, {}, [], "tab-999", ""]) {
+    const r = shellReduce(s,
+      { type: "MOVE_TAB", tabId, direction: -1, now: 2000 });
+    assert.match(r.lastError, /move refused/i, `tabId=${JSON.stringify(tabId)}`);
+    sameExceptError(r);
+  }
+  for (const direction of [0, 2, -2, "left", "right", NaN, null, true]) {
+    const r = shellReduce(s,
+      { type: "MOVE_TAB", tabId: "tab-2", direction, now: 2000 });
+    assert.match(r.lastError, /move refused/i, `direction=${direction}`);
+    sameExceptError(r);
+  }
+  for (const now of [undefined, NaN, -1, Infinity, "2000"]) {
+    const r = shellReduce(s,
+      { type: "MOVE_TAB", tabId: "tab-2", direction: -1, now });
+    assert.match(r.lastError, /move refused/i, `now=${now}`);
+    sameExceptError(r);
+  }
+  // Edges: no mutation, no audit, honest error.
+  for (const [tabId, direction] of [["tab-1", -1], ["tab-3", 1]]) {
+    const r = shellReduce(s, { type: "MOVE_TAB", tabId, direction, now: 2000 });
+    assert.match(r.lastError, /already at the (left|right) edge/i);
+    sameExceptError(r);
+  }
+  // Metamorphic: left then right restores the original order exactly.
+  const left = shellReduce(s,
+    { type: "MOVE_TAB", tabId: "tab-2", direction: -1, now: 2000 });
+  assert.equal(left.lastError, "");
+  assert.deepEqual(left.tabs.map(t => t.id), ["tab-2", "tab-1", "tab-3"]);
+  assert.equal(left.activeTabId, "tab-3", "non-active move keeps active");
+  const back = shellReduce(left,
+    { type: "MOVE_TAB", tabId: "tab-2", direction: 1, now: 2100 });
+  assert.deepEqual(back.tabs, s.tabs, "left-then-right restores tabs");
+  assert.equal(back.activeTabId, s.activeTabId);
+  const mv = back.audit.filter(e => e.kind === "tab-move");
+  assert.equal(mv.length, 2);
+  assert.ok(!mv.some(e => /ok88/.test(e.detail + e.evidence)),
+    "audit ids/positions/count only");
+  // Audit cap: refusal via capped(), no mutation.
+  const full = { ...s, audit: Array(20000).fill(s.audit[s.audit.length - 1]) };
+  const cappedR = shellReduce(full,
+    { type: "MOVE_TAB", tabId: "tab-2", direction: -1, now: 2000 });
+  assert.match(cappedR.lastError, /audit limit/i);
+  assert.deepEqual(cappedR.tabs, s.tabs, "audit-cap refusal mutates nothing");
+});
+
+// hour-89 pin/unpin tab: pinned group stays first, pinning moves the
+// tab to the end of the pinned group and unpinning to the start of
+// the unpinned group; a pinned tab cannot be closed or moved across
+// the pin boundary until unpinned; audit ids/counts only, no history
+// visit; private pin memory-only; global Private session-only.
+test("hour-89 pin tab: group order, close/move protection, private", async () => {
+  const b = await boot();
+  assert.ok(b.els["pin-tab"], "pin-tab button exists");
+  go(b, "https://one89.example/a");
+  b.els["new-tab"].click(); go(b, "https://two89.example/b");
+  b.els["new-tab"].click(); go(b, "https://three89.example/c");
+  const recordsBefore = b.storage.get("flow-browser-records-v1");
+  // Pin tab-3 (active): moves to front, stays active, labelled pinned.
+  b.els["pin-tab"].click();
+  let st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-3", "tab-1", "tab-2"]);
+  assert.deepEqual(st.tabs.map(t => t.pinned), [true, false, false]);
+  assert.equal(st.activeTabId, "tab-3");
+  assert.match(b.els.tabs.innerHTML, /Pinned tab:/);
+  assert.match(b.els["pin-tab"].textContent, /unpin/i);
+  assert.match(b.els.status.textContent, /pinned/i);
+  assert.equal(b.storage.get("flow-browser-records-v1"), recordsBefore,
+    "pin records no history visit");
+  const pins = st.audit.filter(e => e.kind === "tab-pin");
+  assert.equal(pins.length, 1);
+  assert.ok(!/one89|two89|three89/.test(pins[0].detail + pins[0].evidence),
+    "audit carries ids/counts only, no url");
+  // Pinned tab cannot be closed until unpinned.
+  const auditLen = st.audit.length;
+  b.clickAct("close", { id: "tab-3" });
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-3", "tab-1", "tab-2"],
+    "pinned close refused, nothing closed");
+  assert.equal(st.audit.length, auditLen, "refused close adds no audit");
+  assert.match(b.els.status.textContent, /pinned.*unpin/i);
+  // Pinned tab cannot move right across the pin boundary.
+  b.els["move-tab-right"].click();
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-3", "tab-1", "tab-2"],
+    "move across pin boundary refused");
+  assert.equal(st.audit.length, auditLen, "refused move adds no audit");
+  assert.match(b.els.status.textContent, /pinned/i);
+  // Unpin: lands at start of unpinned group (here: stays first).
+  b.els["pin-tab"].click();
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.pinned), [false, false, false]);
+  assert.match(b.els["pin-tab"].textContent, /^pin/i);
+  // Pin tab-1 then tab-2: pinned group keeps pin order at front.
+  b.clickAct("select", { id: "tab-1" }); b.els["pin-tab"].click();
+  b.clickAct("select", { id: "tab-2" }); b.els["pin-tab"].click();
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-1", "tab-2", "tab-3"]);
+  assert.deepEqual(st.tabs.map(t => t.pinned), [true, true, false]);
+  // Unpin tab-1: moves after remaining pinned tab-2.
+  b.clickAct("select", { id: "tab-1" }); b.els["pin-tab"].click();
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-2", "tab-1", "tab-3"]);
+  assert.deepEqual(st.tabs.map(t => t.pinned), [true, false, false]);
+  // Duplicate of pinned tab is unpinned and after the pinned group.
+  b.clickAct("select", { id: "tab-2" }); b.els["duplicate-tab"].click();
+  st = b.state();
+  assert.equal(st.tabs[0].id, "tab-2");
+  assert.equal(st.tabs[1].pinned, false, "duplicate is not pinned");
+  assert.ok(st.tabs.findIndex(t => t.id === st.activeTabId) >= 1,
+    "duplicate inserted outside pinned group");
+  // Private pin is memory-only.
+  b.els["new-private-tab"].click(); go(b, "https://priv89.example/");
+  const storageBefore = JSON.stringify([...b.storage]);
+  const auditBefore = b.state().audit.length;
+  b.els["pin-tab"].click();
+  assert.match(b.els.tabs.innerHTML, /Pinned private tab:/);
+  assert.match(b.els.status.textContent, /memory only/i);
+  b.clickAct("close-private", { id: "priv-1" });
+  assert.match(b.els.tabs.innerHTML, /priv89\.example/,
+    "pinned private tab close refused");
+  assert.match(b.els.status.textContent, /pinned.*unpin/i);
+  b.els["pin-tab"].click();
+  assert.doesNotMatch(b.els.tabs.innerHTML, /Pinned private tab:/);
+  assert.equal(JSON.stringify([...b.storage]), storageBefore,
+    "private pin persisted/audited nothing (storage byte-identical)");
+  assert.equal(b.state().audit.length, auditBefore, "no audit leak");
+  for (const [k, v] of b.storage)
+    assert.ok(!/priv89/.test(String(v)), `private marker leaked into ${k}`);
+  // Global Private pin is session-only, discarded on exit.
+  b.clickAct("select", { id: "tab-3" });
+  const before = b.state().tabs.map(t => [t.id, t.pinned]);
+  b.els["private-toggle"].click();
+  b.els["pin-tab"].click();
+  assert.match(b.els.status.textContent, /session only|pinned/i);
+  b.els["private-toggle"].click();
+  assert.deepEqual(b.state().tabs.map(t => [t.id, t.pinned]), before,
+    "private-mode pin discarded on exit");
+});
+
+// hour-89 adversarial: core SET_TAB_PINNED refuses forged tabId/
+// pinned/time whole; no-op pin state refused without audit; pinned
+// close/move boundary at core; deserialize: legacy unpinned loads,
+// forged pinned / pinned-after-unpinned refused, pinned round-trips.
+test("hour-89 pin adversarial: forged refused, deserialize strict", () => {
+  let s = createShellState(1000);
+  s = shellReduce(s, { type: "NAVIGATE",
+    input: "https://ok89.example/p", now: 1100 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1200 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1300 });
+  const sameExceptError = r => assert.deepEqual(
+    { ...r, lastError: "" }, { ...s, lastError: "" });
+  for (const tabId of [undefined, null, 42, {}, [], "tab-999", ""]) {
+    const r = shellReduce(s,
+      { type: "SET_TAB_PINNED", tabId, pinned: true, now: 2000 });
+    assert.match(r.lastError, /pin refused/i, `tabId=${JSON.stringify(tabId)}`);
+    sameExceptError(r);
+  }
+  for (const pinned of [undefined, null, 1, 0, "true", {}, []]) {
+    const r = shellReduce(s,
+      { type: "SET_TAB_PINNED", tabId: "tab-2", pinned, now: 2000 });
+    assert.match(r.lastError, /pin refused/i, `pinned=${JSON.stringify(pinned)}`);
+    sameExceptError(r);
+  }
+  for (const now of [undefined, NaN, -1, Infinity, "2000"]) {
+    const r = shellReduce(s,
+      { type: "SET_TAB_PINNED", tabId: "tab-2", pinned: true, now });
+    assert.match(r.lastError, /pin refused/i, `now=${now}`);
+    sameExceptError(r);
+  }
+  // No-op: already unpinned, unpin again refuses without audit.
+  const noop = shellReduce(s,
+    { type: "SET_TAB_PINNED", tabId: "tab-2", pinned: false, now: 2000 });
+  assert.match(noop.lastError, /already unpinned/i);
+  sameExceptError(noop);
+  // Pin tab-3, then core close/move-boundary refusals.
+  const pinned = shellReduce(s,
+    { type: "SET_TAB_PINNED", tabId: "tab-3", pinned: true, now: 2000 });
+  assert.equal(pinned.lastError, "");
+  assert.deepEqual(pinned.tabs.map(t => t.id), ["tab-3", "tab-1", "tab-2"]);
+  const closeR = shellReduce(pinned,
+    { type: "CLOSE_TAB", tabId: "tab-3", now: 2100 });
+  assert.match(closeR.lastError, /pinned.*unpin/i);
+  assert.deepEqual(closeR.tabs, pinned.tabs);
+  assert.equal(closeR.audit.length, pinned.audit.length);
+  const moveR = shellReduce(pinned,
+    { type: "MOVE_TAB", tabId: "tab-3", direction: 1, now: 2100 });
+  assert.match(moveR.lastError, /pinned/i);
+  assert.deepEqual(moveR.tabs, pinned.tabs);
+  assert.equal(moveR.audit.length, pinned.audit.length);
+  // Unpinned tab cannot move left into the pinned group either.
+  const moveL = shellReduce(pinned,
+    { type: "MOVE_TAB", tabId: "tab-1", direction: -1, now: 2100 });
+  assert.match(moveL.lastError, /pinned/i);
+  assert.deepEqual(moveL.tabs, pinned.tabs);
+  // Metamorphic: pin then unpin a lone tab restores tabs exactly.
+  const lone = createShellState(500);
+  const lp = shellReduce(lone,
+    { type: "SET_TAB_PINNED", tabId: "tab-1", pinned: true, now: 600 });
+  const lu = shellReduce(lp,
+    { type: "SET_TAB_PINNED", tabId: "tab-1", pinned: false, now: 700 });
+  assert.deepEqual(lu.tabs, lone.tabs, "pin-then-unpin restores tabs");
+  // Audit cap refusal, no mutation.
+  const full = { ...s, audit: Array(20000).fill(s.audit[s.audit.length - 1]) };
+  const cappedR = shellReduce(full,
+    { type: "SET_TAB_PINNED", tabId: "tab-2", pinned: true, now: 2000 });
+  assert.match(cappedR.lastError, /audit limit/i);
+  assert.deepEqual(cappedR.tabs, s.tabs);
+  // Deserialize: pinned round-trips; legacy (no pinned field) loads
+  // unpinned; forged pinned type and pinned-after-unpinned refused.
+  const rt = deserializeState(serializeState(pinned));
+  assert.equal(rt.ok, true);
+  assert.deepEqual(rt.state.tabs.map(t => [t.id, t.pinned]),
+    [["tab-3", true], ["tab-1", false], ["tab-2", false]]);
+  const legacy = structuredClone(s);
+  for (const t of legacy.tabs) delete t.pinned;
+  const lg = deserializeState(serializeState(legacy));
+  assert.equal(lg.ok, true, "legacy state without pinned loads");
+  assert.ok(lg.state.tabs.every(t => t.pinned === false));
+  const forgedType = structuredClone(pinned);
+  forgedType.tabs[0].pinned = "yes";
+  assert.equal(deserializeState(serializeState(forgedType)).ok, false,
+    "forged pinned type refused");
+  const forgedOrder = structuredClone(pinned);
+  forgedOrder.tabs = [forgedOrder.tabs[1], forgedOrder.tabs[0],
+    forgedOrder.tabs[2]];
+  assert.equal(deserializeState(serializeState(forgedOrder)).ok, false,
+    "pinned-after-unpinned order refused");
+});
+
+// hour-90 close other tabs: keeps the active tab and every pinned
+// tab, closes the rest; closed normal tabs enter the memory-only
+// reopen stack; audit ids/counts only, no history visit; private
+// close-others memory-only; global Private session-only.
+test("hour-90 close other tabs: keeps active+pinned, reopen stack, private", async () => {
+  const b = await boot();
+  assert.ok(b.els["close-other-tabs"], "close-other-tabs button exists");
+  go(b, "https://one90.example/a");
+  b.els["new-tab"].click(); go(b, "https://two90.example/b");
+  b.els["new-tab"].click(); go(b, "https://three90.example/c");
+  b.els["new-tab"].click(); go(b, "https://four90.example/d");
+  // Pin tab-2, then make tab-4 active and close others.
+  b.clickAct("select", { id: "tab-2" }); b.els["pin-tab"].click();
+  b.clickAct("select", { id: "tab-4" });
+  const recordsBefore = b.storage.get("flow-browser-records-v1");
+  b.els["close-other-tabs"].click();
+  let st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-2", "tab-4"],
+    "pinned + active kept, others closed");
+  assert.equal(st.activeTabId, "tab-4");
+  assert.match(b.els.status.textContent, /closed 2 other tab/i);
+  assert.equal(b.storage.get("flow-browser-records-v1"), recordsBefore,
+    "close-others records no history visit");
+  const ev = st.audit.filter(e => e.kind === "tab-close-others");
+  assert.equal(ev.length, 1);
+  assert.ok(!/one90|two90|three90|four90/.test(ev[0].detail + ev[0].evidence),
+    "audit carries ids/counts only, no url");
+  // Closed tabs are reopenable (stack holds both, last closed first).
+  assert.match(b.els["reopen-tab"].textContent, /\(2\)/);
+  b.els["reopen-tab"].click();
+  st = b.state();
+  assert.equal(st.tabs.length, 3);
+  assert.match(b.els.tabs.innerHTML, /three90\.example|one90\.example/);
+  // No-op: only pinned+active remain closable-free after closing rest.
+  b.clickAct("select", { id: "tab-4" });
+  b.els["close-other-tabs"].click();
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-2", "tab-4"]);
+  const auditLen = st.audit.length;
+  b.els["close-other-tabs"].click();
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-2", "tab-4"],
+    "no-op close-others closes nothing");
+  assert.equal(st.audit.length, auditLen, "no-op adds no audit");
+  assert.match(b.els.status.textContent, /no other.*closable|nothing.*close/i);
+  // Private: close other private tabs keeps active + pinned private,
+  // normal tabs untouched, storage byte-identical.
+  b.els["new-private-tab"].click(); go(b, "https://priv90a.example/");
+  b.els["pin-tab"].click();
+  b.els["new-private-tab"].click(); go(b, "https://priv90b.example/");
+  b.els["new-private-tab"].click(); go(b, "https://priv90c.example/");
+  const storageBefore = JSON.stringify([...b.storage]);
+  const auditBefore = b.state().audit.length;
+  b.els["close-other-tabs"].click();
+  assert.match(b.els.tabs.innerHTML, /priv90a\.example/, "pinned private kept");
+  assert.match(b.els.tabs.innerHTML, /priv90c\.example/, "active private kept");
+  assert.doesNotMatch(b.els.tabs.innerHTML, /priv90b\.example/,
+    "other private closed");
+  assert.deepEqual(b.state().tabs.map(t => t.id), ["tab-2", "tab-4"],
+    "normal tabs untouched by private close-others");
+  assert.equal(JSON.stringify([...b.storage]), storageBefore,
+    "private close-others persisted/audited nothing");
+  assert.equal(b.state().audit.length, auditBefore, "no audit leak");
+  for (const [k, v] of b.storage)
+    assert.ok(!/priv90/.test(String(v)), `private marker leaked into ${k}`);
+  // Global Private close-others is session-only, discarded on exit.
+  b.clickAct("select", { id: "tab-4" });
+  b.els["new-tab"].click(); go(b, "https://five90.example/e");
+  const beforeIds = b.state().tabs.map(t => t.id);
+  b.els["private-toggle"].click();
+  b.els["close-other-tabs"].click();
+  assert.match(b.els.status.textContent, /session only|closed/i);
+  b.els["private-toggle"].click();
+  assert.deepEqual(b.state().tabs.map(t => t.id), beforeIds,
+    "private-mode close-others discarded on exit");
+});
+
+// hour-90 adversarial: core CLOSE_OTHER_TABS refuses forged tabId/
+// time and no-op whole; pinned never closed; audit cap refused.
+test("hour-90 close-others adversarial: forged/no-op refused whole", () => {
+  let s = createShellState(1000);
+  s = shellReduce(s, { type: "NAVIGATE",
+    input: "https://ok90.example/p", now: 1100 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1200 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1300 });
+  s = shellReduce(s, { type: "SET_TAB_PINNED",
+    tabId: "tab-2", pinned: true, now: 1400 });
+  const sameExceptError = r => assert.deepEqual(
+    { ...r, lastError: "" }, { ...s, lastError: "" });
+  for (const tabId of [undefined, null, 42, {}, [], "tab-999", ""]) {
+    const r = shellReduce(s, { type: "CLOSE_OTHER_TABS", tabId, now: 2000 });
+    assert.match(r.lastError, /close.*refused/i, `tabId=${JSON.stringify(tabId)}`);
+    sameExceptError(r);
+  }
+  for (const now of [undefined, NaN, -1, Infinity, "2000"]) {
+    const r = shellReduce(s,
+      { type: "CLOSE_OTHER_TABS", tabId: "tab-3", now });
+    assert.match(r.lastError, /close.*refused/i, `now=${now}`);
+    sameExceptError(r);
+  }
+  // Efficacy: keep tab-3 + pinned tab-2, close tab-1 only.
+  const r = shellReduce(s,
+    { type: "CLOSE_OTHER_TABS", tabId: "tab-3", now: 2000 });
+  assert.equal(r.lastError, "");
+  assert.deepEqual(r.tabs.map(t => t.id), ["tab-2", "tab-3"]);
+  assert.equal(r.activeTabId, s.activeTabId);
+  // No-op on the result refuses whole, no audit.
+  const noop = shellReduce(r,
+    { type: "CLOSE_OTHER_TABS", tabId: "tab-3", now: 2100 });
+  assert.match(noop.lastError, /no other.*closable/i);
+  assert.deepEqual({ ...noop, lastError: "" }, { ...r, lastError: "" });
+  // Metamorphic: close-others around a pinned tab never drops it,
+  // whichever tab is kept.
+  for (const keep of ["tab-1", "tab-2", "tab-3"]) {
+    const m = shellReduce(s, { type: "CLOSE_OTHER_TABS", tabId: keep, now: 2200 });
+    if (m.lastError === "")
+      assert.ok(m.tabs.some(t => t.id === "tab-2" && t.pinned),
+        `pinned survives keep=${keep}`);
+  }
+  // Audit cap refusal, no mutation.
+  const full = { ...s, audit: Array(20000).fill(s.audit[s.audit.length - 1]) };
+  const cappedR = shellReduce(full,
+    { type: "CLOSE_OTHER_TABS", tabId: "tab-3", now: 2000 });
+  assert.match(cappedR.lastError, /audit limit/i);
+  assert.deepEqual(cappedR.tabs, s.tabs);
+});
+
+// hour-91 close tabs to the right: only unpinned tabs after the
+// active tab close; left + pinned kept; reopen stack; audit
+// ids/counts only, no history visit; private memory-only; global
+// Private session-only.
+test("hour-91 close right: keeps left+pinned, reopen stack, private", async () => {
+  const b = await boot();
+  assert.ok(b.els["close-tabs-right"], "close-tabs-right button exists");
+  go(b, "https://one91.example/a");
+  b.els["new-tab"].click(); go(b, "https://two91.example/b");
+  b.els["new-tab"].click(); go(b, "https://three91.example/c");
+  b.els["new-tab"].click(); go(b, "https://four91.example/d");
+  b.clickAct("select", { id: "tab-2" });
+  const recordsBefore = b.storage.get("flow-browser-records-v1");
+  b.els["close-tabs-right"].click();
+  let st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-1", "tab-2"],
+    "left + active kept, right closed");
+  assert.equal(st.activeTabId, "tab-2");
+  assert.match(b.els.status.textContent, /closed 2 tab/i);
+  assert.equal(b.storage.get("flow-browser-records-v1"), recordsBefore,
+    "close-right records no history visit");
+  const ev = st.audit.filter(e => e.kind === "tab-close-right");
+  assert.equal(ev.length, 1);
+  assert.ok(!/one91|two91|three91|four91/.test(ev[0].detail + ev[0].evidence),
+    "audit carries ids/counts only, no url");
+  assert.match(b.els["reopen-tab"].textContent, /\(2\)/);
+  const auditLen = st.audit.length;
+  b.els["close-tabs-right"].click();
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-1", "tab-2"]);
+  assert.equal(st.audit.length, auditLen, "no-op adds no audit");
+  assert.match(b.els.status.textContent, /no closable|nothing.*right/i);
+  b.els["new-private-tab"].click(); go(b, "https://priv91a.example/");
+  b.els["pin-tab"].click();
+  b.els["new-private-tab"].click(); go(b, "https://priv91b.example/");
+  b.els["new-private-tab"].click(); go(b, "https://priv91c.example/");
+  b.clickAct("select-private", { id: "priv-2" });
+  const storageBefore = JSON.stringify([...b.storage]);
+  const auditBefore = b.state().audit.length;
+  b.els["close-tabs-right"].click();
+  assert.match(b.els.tabs.innerHTML, /priv91a\.example/, "pinned private kept");
+  assert.match(b.els.tabs.innerHTML, /priv91b\.example/, "active private kept");
+  assert.doesNotMatch(b.els.tabs.innerHTML, /priv91c\.example/,
+    "right private closed");
+  assert.deepEqual(b.state().tabs.map(t => t.id), ["tab-1", "tab-2"],
+    "normal tabs untouched by private close-right");
+  assert.equal(JSON.stringify([...b.storage]), storageBefore,
+    "private close-right persisted/audited nothing");
+  assert.equal(b.state().audit.length, auditBefore, "no audit leak");
+  for (const [k, v] of b.storage)
+    assert.ok(!/priv91/.test(String(v)), `private marker leaked into ${k}`);
+  b.clickAct("select", { id: "tab-1" });
+  const beforeIds = b.state().tabs.map(t => t.id);
+  b.els["private-toggle"].click();
+  b.els["close-tabs-right"].click();
+  assert.match(b.els.status.textContent, /session only|closed/i);
+  b.els["private-toggle"].click();
+  assert.deepEqual(b.state().tabs.map(t => t.id), beforeIds,
+    "private-mode close-right discarded on exit");
+});
+
+// hour-91 adversarial: core CLOSE_TABS_TO_RIGHT refuses forged
+// tabId/time and no-op whole; pinned anchor kept; left tabs never
+// closed; audit cap refused.
+test("hour-91 close-right adversarial: forged/no-op refused whole", () => {
+  let s = createShellState(1000);
+  s = shellReduce(s, { type: "NAVIGATE",
+    input: "https://ok91.example/p", now: 1100 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1200 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1300 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1400 });
+  const sameExceptError = r => assert.deepEqual(
+    { ...r, lastError: "" }, { ...s, lastError: "" });
+  for (const tabId of [undefined, null, 42, {}, [], "tab-999", ""]) {
+    const r = shellReduce(s, { type: "CLOSE_TABS_TO_RIGHT", tabId, now: 2000 });
+    assert.match(r.lastError, /close.*refused/i, `tabId=${JSON.stringify(tabId)}`);
+    sameExceptError(r);
+  }
+  for (const now of [undefined, NaN, -1, Infinity, "2000"]) {
+    const r = shellReduce(s,
+      { type: "CLOSE_TABS_TO_RIGHT", tabId: "tab-2", now });
+    assert.match(r.lastError, /close.*refused/i, `now=${now}`);
+    sameExceptError(r);
+  }
+  for (const [keep, want] of [["tab-1", ["tab-1"]],
+      ["tab-2", ["tab-1", "tab-2"]],
+      ["tab-3", ["tab-1", "tab-2", "tab-3"]]]) {
+    const m = shellReduce(s, { type: "CLOSE_TABS_TO_RIGHT", tabId: keep, now: 2200 });
+    assert.equal(m.lastError, "");
+    assert.deepEqual(m.tabs.map(t => t.id), want, `keep=${keep}`);
+  }
+  const noop = shellReduce(s,
+    { type: "CLOSE_TABS_TO_RIGHT", tabId: "tab-4", now: 2100 });
+  assert.match(noop.lastError, /no closable/i);
+  sameExceptError(noop);
+  const p = shellReduce(s, { type: "SET_TAB_PINNED",
+    tabId: "tab-3", pinned: true, now: 1500 });
+  assert.deepEqual(p.tabs.map(t => t.id),
+    ["tab-3", "tab-1", "tab-2", "tab-4"]);
+  const r = shellReduce(p,
+    { type: "CLOSE_TABS_TO_RIGHT", tabId: "tab-3", now: 2000 });
+  assert.equal(r.lastError, "");
+  assert.deepEqual(r.tabs.map(t => t.id), ["tab-3"],
+    "unpinned right of pinned anchor closed, anchor kept");
+  const full = { ...s, audit: Array(20000).fill(s.audit[s.audit.length - 1]) };
+  const cappedR = shellReduce(full,
+    { type: "CLOSE_TABS_TO_RIGHT", tabId: "tab-2", now: 2000 });
+  assert.match(cappedR.lastError, /audit limit/i);
+  assert.deepEqual(cappedR.tabs, s.tabs);
+});
+
+// hour-93 close tabs to the left: only unpinned tabs before the
+// active tab close; right + pinned kept; reopen stack; audit
+// ids/counts only, no history visit; private memory-only; global
+// Private session-only.
+test("hour-93 close left: keeps right+pinned, reopen stack, private", async () => {
+  const b = await boot();
+  assert.ok(b.els["close-tabs-left"], "close-tabs-left button exists");
+  go(b, "https://one93.example/a");
+  b.els["new-tab"].click(); go(b, "https://two93.example/b");
+  b.els["new-tab"].click(); go(b, "https://three93.example/c");
+  b.els["new-tab"].click(); go(b, "https://four93.example/d");
+  b.clickAct("select", { id: "tab-3" });
+  const recordsBefore = b.storage.get("flow-browser-records-v1");
+  b.els["close-tabs-left"].click();
+  let st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-3", "tab-4"],
+    "active + right kept, left closed");
+  assert.equal(st.activeTabId, "tab-3");
+  assert.match(b.els.status.textContent, /closed 2 tab/i);
+  assert.equal(b.storage.get("flow-browser-records-v1"), recordsBefore,
+    "close-left records no history visit");
+  const ev = st.audit.filter(e => e.kind === "tab-close-left");
+  assert.equal(ev.length, 1);
+  assert.ok(!/one93|two93|three93|four93/.test(ev[0].detail + ev[0].evidence),
+    "audit carries ids/counts only, no url");
+  assert.match(b.els["reopen-tab"].textContent, /\(2\)/);
+  const auditLen = st.audit.length;
+  b.els["close-tabs-left"].click();
+  st = b.state();
+  assert.deepEqual(st.tabs.map(t => t.id), ["tab-3", "tab-4"]);
+  assert.equal(st.audit.length, auditLen, "no-op adds no audit");
+  assert.match(b.els.status.textContent, /no closable|nothing.*left/i);
+  b.els["new-private-tab"].click(); go(b, "https://priv93a.example/");
+  b.els["pin-tab"].click();
+  b.els["new-private-tab"].click(); go(b, "https://priv93b.example/");
+  b.els["new-private-tab"].click(); go(b, "https://priv93c.example/");
+  const storageBefore = JSON.stringify([...b.storage]);
+  const auditBefore = b.state().audit.length;
+  b.els["close-tabs-left"].click();
+  assert.match(b.els.tabs.innerHTML, /priv93a\.example/, "pinned private kept");
+  assert.doesNotMatch(b.els.tabs.innerHTML, /priv93b\.example/,
+    "left private closed");
+  assert.match(b.els.tabs.innerHTML, /priv93c\.example/, "active private kept");
+  assert.deepEqual(b.state().tabs.map(t => t.id), ["tab-3", "tab-4"],
+    "normal tabs untouched by private close-left");
+  assert.equal(JSON.stringify([...b.storage]), storageBefore,
+    "private close-left persisted/audited nothing");
+  assert.equal(b.state().audit.length, auditBefore, "no audit leak");
+  for (const [k, v] of b.storage)
+    assert.ok(!/priv93/.test(String(v)), `private marker leaked into ${k}`);
+  b.clickAct("select", { id: "tab-4" });
+  const beforeIds = b.state().tabs.map(t => t.id);
+  b.els["private-toggle"].click();
+  b.els["close-tabs-left"].click();
+  assert.match(b.els.status.textContent, /session only|closed/i);
+  b.els["private-toggle"].click();
+  assert.deepEqual(b.state().tabs.map(t => t.id), beforeIds,
+    "private-mode close-left discarded on exit");
+});
+
+// hour-93 adversarial: core CLOSE_TABS_TO_LEFT refuses forged
+// tabId/time and no-op whole; pinned left tab kept; right tabs
+// never closed; audit cap refused.
+test("hour-93 close-left adversarial: forged/no-op refused whole", () => {
+  let s = createShellState(1000);
+  s = shellReduce(s, { type: "NAVIGATE",
+    input: "https://ok93.example/p", now: 1100 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1200 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1300 });
+  s = shellReduce(s, { type: "NEW_TAB", now: 1400 });
+  const sameExceptError = r => assert.deepEqual(
+    { ...r, lastError: "" }, { ...s, lastError: "" });
+  for (const tabId of [undefined, null, 42, {}, [], "tab-999", ""]) {
+    const r = shellReduce(s, { type: "CLOSE_TABS_TO_LEFT", tabId, now: 2000 });
+    assert.match(r.lastError, /close.*refused/i, `tabId=${JSON.stringify(tabId)}`);
+    sameExceptError(r);
+  }
+  for (const now of [undefined, NaN, -1, Infinity, "2000"]) {
+    const r = shellReduce(s,
+      { type: "CLOSE_TABS_TO_LEFT", tabId: "tab-3", now });
+    assert.match(r.lastError, /close.*refused/i, `now=${now}`);
+    sameExceptError(r);
+  }
+  for (const [keep, want] of [["tab-2", ["tab-2", "tab-3", "tab-4"]],
+      ["tab-3", ["tab-3", "tab-4"]],
+      ["tab-4", ["tab-4"]]]) {
+    const m = shellReduce(s, { type: "CLOSE_TABS_TO_LEFT", tabId: keep, now: 2200 });
+    assert.equal(m.lastError, "");
+    assert.deepEqual(m.tabs.map(t => t.id), want, `keep=${keep}`);
+  }
+  const noop = shellReduce(s,
+    { type: "CLOSE_TABS_TO_LEFT", tabId: "tab-1", now: 2100 });
+  assert.match(noop.lastError, /no closable/i);
+  sameExceptError(noop);
+  const p = shellReduce(s, { type: "SET_TAB_PINNED",
+    tabId: "tab-3", pinned: true, now: 1500 });
+  assert.deepEqual(p.tabs.map(t => t.id),
+    ["tab-3", "tab-1", "tab-2", "tab-4"]);
+  const r = shellReduce(p,
+    { type: "CLOSE_TABS_TO_LEFT", tabId: "tab-2", now: 2000 });
+  assert.equal(r.lastError, "");
+  assert.deepEqual(r.tabs.map(t => t.id), ["tab-3", "tab-2", "tab-4"],
+    "pinned left kept, unpinned left closed, right kept");
+  const full = { ...s, audit: Array(20000).fill(s.audit[s.audit.length - 1]) };
+  const cappedR = shellReduce(full,
+    { type: "CLOSE_TABS_TO_LEFT", tabId: "tab-3", now: 2000 });
+  assert.match(cappedR.lastError, /audit limit/i);
+  assert.deepEqual(cappedR.tabs, s.tabs);
 });

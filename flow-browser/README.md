@@ -159,6 +159,48 @@ or restored into live evidence. Sensitive-action
   audit entry carries ids/count only. A private tab duplicates as a
   new memory-only private tab (cap 20); in Private mode the duplicate
   is session-only and discarded on exit.
+  Move tab (hour-88): "Move tab left"/"Move tab right" swap the
+  active tab with its neighbour — reorder only, address/history/page
+  text/title and the active tab are unchanged, no history visit is
+  recorded, and the audit entry carries ids/positions/count only.
+  At the edge the move is refused honestly with nothing changed and
+  no audit entry. A private tab reorders in memory only (nothing
+  recorded or saved); in Private mode the move is session-only and
+  discarded on exit.
+  Pin tab (hour-89): "Pin tab"/"Unpin tab" pins the active tab.
+  Pinned tabs stay first as a group (pinning moves a tab to the end
+  of that group, unpinning to the start of the unpinned group), a
+  pinned tab cannot be closed or moved across the pin boundary
+  until unpinned, and a duplicate is never pinned. No history visit
+  is recorded; the audit entry carries ids/counts only. A private
+  tab pins in memory only; in Private mode the pin is session-only
+  and discarded on exit. Legacy saved tabs load unpinned.
+  Close other tabs (hour-90): "Close other tabs" closes every tab
+  except the active tab and pinned tabs (pinned are kept). Closed
+  normal tabs enter the memory-only reopen stack; no history visit
+  is recorded and the audit entry carries ids/counts only. With
+  nothing closable it refuses honestly and changes nothing. A
+  private tab closes other unpinned private tabs in memory only
+  (normal tabs untouched); in Private mode it is session-only and
+  discarded on exit.
+  Close tabs to the right (hour-91): "Close tabs to the right"
+  closes only unpinned tabs after the active tab; tabs to the left
+  and pinned tabs are kept. Closed normal tabs enter the
+  memory-only reopen stack; no history visit is recorded and the
+  audit entry carries ids/counts only. With nothing closable to
+  the right it refuses honestly and changes nothing. A private tab
+  closes unpinned private tabs to its right in memory only (normal
+  tabs untouched); in Private mode it is session-only and
+  discarded on exit.
+  Close tabs to the left (hour-93): "Close tabs to the left"
+  closes only unpinned tabs before the active tab; tabs to the
+  right and pinned tabs are kept. Closed normal tabs enter the
+  memory-only reopen stack; no history visit is recorded and the
+  audit entry carries ids/counts only. With nothing closable to
+  the left it refuses honestly and changes nothing. A private tab
+  closes unpinned private tabs to its left in memory only (normal
+  tabs untouched); in Private mode it is session-only and
+  discarded on exit.
   Downloads (hour-73): framed pages are sandboxed without downloads,
   so direct navigation to a known non-renderable download extension
   (.zip/.msi/.dmg/…) is refused with the reason shown instead of a

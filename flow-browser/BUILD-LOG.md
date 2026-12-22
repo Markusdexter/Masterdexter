@@ -1578,3 +1578,179 @@ status: WARN
 - Next hour-88: push read-back; then final-summary prep / remaining
   queue by evidence (loop ends 2026-12-21 20:00 CET).
 status: WARN
+
+## hour-88 move tab left/right — claimed 2026-12-21 14:00 CET
+Files: src/core.mjs, src/app.mjs, index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: move active tab left/right is reorder only (swap with
+neighbour; url/history/pageText/title and activeTabId untouched);
+core MOVE_TAB strict (existing string tabId, direction exactly
+-1/1, finite now>=0, audit-cap refusal via capped()); forged
+refused whole; edge move honest lastError, NO mutation, NO audit
+entry; audit tab-move ids/positions/count only, no history visit;
+private tab reorders memory-only within privateTabs (nothing
+dispatched/persisted/audited); global Private move session-only,
+discarded on exit; branch-only batch push after, no main without
+per-action; WARN. Baseline re-measured 189/189 at hour-88 start
+(hour-87 branch commit 7824b91f, main 89c13e08). rustc/cargo/
+ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-88 tests failed (move-tab-left button missing,
+  MOVE_TAB unknown action).
+- GREEN: hour-88 2/2 (3-tab reorder left/right, order+active+url/
+  history preserved, audit ids/positions only, no history visit,
+  edge refusal no audit/mutation; private reorder memory-only
+  storage byte-identical, no audit/history leak; global Private
+  move discarded on exit; adversarial forged tabId/direction/time
+  refused whole deep-equal except lastError, audit-cap refused,
+  metamorphic left-then-right restores order, non-active move keeps
+  active); inventory pins updated deliberately. Full suite
+  191/191 x2.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm. Tauri/Rust + local AI absent (measured),
+  Windows WebView2 = Manager PC retest deciding. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch, main 89c13e08 to re-verify, stage
+  sync + secret grep first).
+- Next hour-89: push read-back; then final-summary prep / remaining
+  queue by evidence (loop ends 2026-12-21 20:00 CET).
+status: WARN
+
+## hour-89 pin/unpin tab — claimed 2026-12-21 15:00 CET
+Files: src/core.mjs, src/app.mjs, index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: pinned group stays first (pin -> end of pinned group, unpin
+-> start of unpinned group); pinned tab close-protected until
+unpinned (core + private overlay); MOVE_TAB never crosses pin
+boundary; duplicate/restore/new tabs unpinned (duplicate of pinned
+inserts after pinned group); core SET_TAB_PINNED strict (existing
+string tabId, pinned exactly boolean, finite now>=0, no-op refused
+whole, audit-cap via capped()); audit tab-pin/tab-unpin ids/counts
+only, no history visit; deserialize legacy-unpinned loads, forged
+pinned type / pinned-after-unpinned refused, pinned round-trips;
+private pin memory-only; global Private session-only; branch-only
+batch push after (incl. unpushed hour-88), no main without
+per-action; WARN. Baseline re-measured 191/191 at hour-89 start
+(branch head 7824b91f hour-87 verified, hour-88 push had not
+landed, main 89c13e08 per hour-88 log). rustc/cargo/ollama/
+llama-cli absent (measured).
+status: WARN
+- RED first: hour-89 tests failed (pin-tab button missing,
+  SET_TAB_PINNED unknown action).
+- GREEN: hour-89 2/2 (group order pin/unpin sequence, close+move
+  protection, duplicate unpinned outside group, audit ids only, no
+  history visit; private pin memory-only storage byte-identical and
+  close-protected, global Private discarded on exit; adversarial
+  forged tabId/pinned/time + no-op refused whole, core boundary
+  both directions, metamorphic pin-then-unpin restores lone tab,
+  audit-cap refused, deserialize legacy/forged/order/round-trip);
+  inventory pins updated deliberately. Full suite 193/193.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm. Tauri/Rust + local AI absent (measured),
+  Windows WebView2 = Manager PC retest deciding. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch incl. hour-88, main 89c13e08 to
+  re-verify, stage sync + secret grep first).
+- Next hour-90: push read-back; then final-summary prep / remaining
+  queue by evidence (loop ends 2026-12-21 20:00 CET).
+status: WARN
+
+## hour-90 close other tabs — claimed 2026-12-21 16:00 CET
+Files: src/core.mjs, src/app.mjs, index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: close other tabs keeps active + pinned, closes rest in one
+audited change; core CLOSE_OTHER_TABS strict (existing string
+tabId, finite now>=0, no-op refused whole, audit-cap via capped());
+audit tab-close-others ids/counts only, no history visit; closed
+normal tabs enter memory-only reopen stack (cap10 disclosed);
+private close-others memory-only (normal untouched); global
+Private session-only, never reopen stack; branch-only batch push
+after (incl. unpushed hours88-89), no main without per-action;
+WARN. Baseline re-measured 193/193 at hour-90 start (branch head
+7824b91f hour-87 verified via list_commits, hours88-89 unpushed).
+rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-90 tests failed (close-other-tabs button missing,
+  CLOSE_OTHER_TABS unknown action).
+- GREEN: hour-90 2/2 (keeps pinned+active, closed count honest,
+  audit ids only, no history visit, reopen stack holds closed,
+  no-op refused no audit; private close-others memory-only storage
+  byte-identical normal untouched, global Private discarded on
+  exit; adversarial forged tabId/time + no-op refused whole,
+  metamorphic pinned survives any keep, audit-cap refused);
+  inventory pins updated deliberately. Full suite 195/195 x2.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm. Tauri/Rust + local AI absent (measured),
+  Windows WebView2 = Manager PC retest deciding. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch incl. hours88-89, main 89c13e08 to
+  re-verify, stage sync + secret grep first).
+- Next hour-91: push read-back; then final-summary prep / remaining
+  queue by evidence (loop ends 2026-12-21 20:00 CET).
+status: WARN
+
+## hour-91 close tabs to the right — claimed 2026-12-21 17:00 CET
+Files: src/core.mjs, src/app.mjs, index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: close tabs to the right of active only; pinned never closed;
+core CLOSE_TABS_TO_RIGHT strict (existing string tabId, finite
+now>=0, no-op refused whole, audit-cap via capped()); audit
+tab-close-right ids/counts only, no history visit; closed normal
+tabs enter memory-only reopen stack (cap10 disclosed); private
+close-right memory-only (normal untouched); global Private
+session-only, never reopen stack; branch-only batch push after
+(incl. unpushed hours88-90), no main without per-action; WARN.
+Baseline re-measured 195/195 at hour-91 start. rustc/cargo/ollama/
+llama-cli absent (measured).
+status: WARN
+- RED first: hour-91 tests failed (close-tabs-right button missing,
+  CLOSE_TABS_TO_RIGHT unknown action, inventory pin).
+- GREEN: hour-91 2/2 (left+active kept right closed, audit ids only,
+  no history visit, reopen stack, no-op refused no audit; private
+  close-right memory-only storage byte-identical normal untouched,
+  global Private discarded on exit; adversarial forged tabId/time +
+  no-op refused whole, metamorphic keep-exactly-up-to-k, pinned
+  anchor kept, audit-cap refused); inventory pins updated
+  deliberately. Full suite 197/197 x2.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm. Tauri/Rust + local AI absent (measured),
+  Windows WebView2 = Manager PC retest deciding. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch incl. hours88-90, main 89c13e08 to
+  re-verify, stage sync + secret grep first).
+- Next hour-92: push read-back; then final-summary prep / remaining
+  queue by evidence (loop ends 2026-12-21 20:00 CET).
+status: WARN
+
+## hour-93 close tabs to the left — claimed 2026-12-21 19:00 CET
+Files: src/core.mjs, src/app.mjs, index.html,
+tests/allfunctions.test.mjs, README.md, ALLFUNCTIONS-AUDIT.md.
+HARD: close tabs to the left of active only; pinned never closed;
+core CLOSE_TABS_TO_LEFT strict (existing string tabId, finite
+now>=0, no-op refused whole, audit-cap via capped()); audit
+tab-close-left ids/counts only, no history visit; closed normal
+tabs enter memory-only reopen stack (cap10 disclosed); private
+close-left memory-only (normal untouched); global Private
+session-only, never reopen stack; branch-only batch push after
+(incl. unpushed hours88-91), no main without per-action; WARN.
+Hour 92 left no log entry; baseline re-measured 197/197 at hour-93
+start. rustc/cargo/ollama/llama-cli absent (measured).
+status: WARN
+- RED first: hour-93 tests failed (close-tabs-left button missing,
+  CLOSE_TABS_TO_LEFT unknown action).
+- GREEN: hour-93 2/2 (active+right kept left closed, audit ids only,
+  no history visit, reopen stack, no-op refused no audit; private
+  close-left memory-only storage byte-identical normal untouched,
+  global Private discarded on exit; adversarial forged tabId/time +
+  no-op refused whole, metamorphic keep-exactly-from-k, pinned left
+  kept, audit-cap refused); inventory pins updated deliberately.
+  Full suite 199/199 x2.
+- Residual: plan only — no fetch, no download manager, native shell
+  must re-confirm. Tauri/Rust + local AI absent (measured),
+  Windows WebView2 = Manager PC retest deciding. WARN stays.
+- Batch branch push attempted after this entry (branch-only
+  flow-browser/hour-23-batch incl. unpushed hours88-91, main
+  89c13e08 to re-verify, stage sync + secret grep first).
+- Next hour-94 (2026-12-21 20:00 CET, loop end): push read-back,
+  final summary, disable self unless Manager extends.
+status: WARN

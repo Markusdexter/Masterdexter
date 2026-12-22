@@ -119,7 +119,7 @@ function auditUrl(url) {
   catch { return "unparseable-url"; }
 }
 function freshTab(id, now) {
-  return { id, title: "New tab", url: "about:blank", history: ["about:blank"], historyIndex: 0, pageText: "", createdAt: now };
+  return { id, title: "New tab", url: "about:blank", history: ["about:blank"], historyIndex: 0, pageText: "", createdAt: now, pinned: false };
 }
 // hour-24: live caps = deserialize caps, single source. The reducer
 // refuses (honest lastError, no mutation, no audit entry) rather than
@@ -182,6 +182,9 @@ export function shellReduce(state, action) {
     }
     case "CLOSE_TAB": {
       if (!s.tabs.some(t => t.id === action.tabId)) { s.lastError = "tab not found"; break; }
+      // hour-89: a pinned tab is close-protected until unpinned.
+      if (s.tabs.find(t => t.id === action.tabId).pinned === true)
+        { s.lastError = "close refused: tab is pinned; unpin it first"; break; }
       if (capped("tab", 0, SHELL_CAPS.tabs)) break;
       s.tabs = s.tabs.filter(t => t.id !== action.tabId);
       let replacement = "";
@@ -228,7 +231,7 @@ export function shellReduce(state, action) {
         : new URL(t.url).hostname;
       s.tabs.push({ id, title, url: t.url, history: [...t.history],
         historyIndex: t.historyIndex, pageText: "",
-        createdAt: action.now });
+        createdAt: action.now, pinned: false });
       s.activeTabId = id;
       s.audit = appendAudit(s.audit, { kind: "tab-restore", detail: id,
         evidence: `tab=${id} tabs=${s.tabs.length} history=${t.history.length}` }, auditNow);
@@ -251,12 +254,144 @@ export function shellReduce(state, action) {
       const title = src.url === "about:blank" ? "New tab"
         : src.url.startsWith("https://duckduckgo.com/?q=") ? "Search"
         : new URL(src.url).hostname;
-      s.tabs.splice(srcIdx + 1, 0, { id, title, url: src.url,
+      // hour-89: a duplicate is never pinned; duplicating a pinned
+      // tab inserts after the pinned group, keeping pinned-first.
+      const insertAt = src.pinned === true
+        ? s.tabs.filter(x => x.pinned === true).length : srcIdx + 1;
+      s.tabs.splice(insertAt, 0, { id, title, url: src.url,
         history: [...src.history], historyIndex: src.historyIndex,
-        pageText: "", createdAt: action.now });
+        pageText: "", createdAt: action.now, pinned: false });
       s.activeTabId = id;
       s.audit = appendAudit(s.audit, { kind: "tab-duplicate", detail: id,
         evidence: `from=${src.id} tab=${id} tabs=${s.tabs.length}` }, auditNow);
+      break;
+    }
+    case "MOVE_TAB": {
+      // hour-88: reorder only — swap with the neighbour; url/history/
+      // pageText/title and activeTabId untouched. Forged tabId/
+      // direction/time refuses whole; at an edge, honest lastError
+      // with NO mutation and NO audit entry (no fabricated change).
+      const idx = typeof action.tabId === "string"
+        ? s.tabs.findIndex(t => t.id === action.tabId) : -1;
+      if (idx < 0) { s.lastError = "move refused: tab not found"; break; }
+      if (action.direction !== -1 && action.direction !== 1)
+        { s.lastError = "move refused: invalid direction"; break; }
+      if (!Number.isFinite(action.now) || action.now < 0)
+        { s.lastError = "move refused: invalid time"; break; }
+      const to = idx + action.direction;
+      // hour-89: moves never cross the pinned/unpinned boundary.
+      if (to >= 0 && to < s.tabs.length
+          && (s.tabs[idx].pinned === true) !== (s.tabs[to].pinned === true))
+        { s.lastError = "move refused: pinned tabs stay in the pinned group; unpin to move it out"; break; }
+      if (to < 0 || to >= s.tabs.length) {
+        s.lastError = `move refused: tab already at the ${action.direction < 0 ? "left" : "right"} edge`;
+        break; }
+      if (capped("tab", 0, SHELL_CAPS.tabs)) break;
+      [s.tabs[idx], s.tabs[to]] = [s.tabs[to], s.tabs[idx]];
+      s.audit = appendAudit(s.audit, { kind: "tab-move",
+        detail: action.tabId,
+        evidence: `tab=${action.tabId} from=${idx} to=${to} tabs=${s.tabs.length}` }, auditNow);
+      break;
+    }
+    case "SET_TAB_PINNED": {
+      // hour-89: pin/unpin. Pinned group stays first: pinning moves
+      // the tab to the end of the pinned group, unpinning to the
+      // start of the unpinned group. Forged tabId/pinned/time and
+      // no-op state changes refuse whole, no mutation/audit.
+      const idx = typeof action.tabId === "string"
+        ? s.tabs.findIndex(t => t.id === action.tabId) : -1;
+      if (idx < 0) { s.lastError = "pin refused: tab not found"; break; }
+      if (typeof action.pinned !== "boolean")
+        { s.lastError = "pin refused: pinned must be true or false"; break; }
+      if (!Number.isFinite(action.now) || action.now < 0)
+        { s.lastError = "pin refused: invalid time"; break; }
+      if ((s.tabs[idx].pinned === true) === action.pinned) {
+        s.lastError = `pin refused: tab already ${action.pinned ? "pinned" : "unpinned"}`;
+        break; }
+      if (capped("tab", 0, SHELL_CAPS.tabs)) break;
+      const [moved] = s.tabs.splice(idx, 1);
+      moved.pinned = action.pinned;
+      const pinnedCount = s.tabs.filter(x => x.pinned === true).length;
+      s.tabs.splice(pinnedCount, 0, moved);
+      s.audit = appendAudit(s.audit,
+        { kind: action.pinned ? "tab-pin" : "tab-unpin",
+          detail: action.tabId,
+          evidence: `tab=${action.tabId} pinned=${pinnedCount + (action.pinned ? 1 : 0)} tabs=${s.tabs.length}` },
+        auditNow);
+      break;
+    }
+    case "CLOSE_OTHER_TABS": {
+      // hour-90: close every tab except the named tab and pinned
+      // tabs (pinned are close-protected, hour-89). Forged tabId/
+      // time and a no-op (nothing closable) refuse whole, no
+      // mutation/audit — no fabricated change.
+      const idx = typeof action.tabId === "string"
+        ? s.tabs.findIndex(t => t.id === action.tabId) : -1;
+      if (idx < 0) { s.lastError = "close refused: tab not found"; break; }
+      if (!Number.isFinite(action.now) || action.now < 0)
+        { s.lastError = "close refused: invalid time"; break; }
+      const closing = s.tabs.filter(t => t.id !== action.tabId
+        && t.pinned !== true);
+      if (!closing.length) {
+        s.lastError = "close refused: no other closable tabs (pinned tabs are kept)";
+        break; }
+      if (capped("tab", 0, SHELL_CAPS.tabs)) break;
+      s.tabs = s.tabs.filter(t => t.id === action.tabId
+        || t.pinned === true);
+      if (!s.tabs.some(t => t.id === s.activeTabId))
+        s.activeTabId = action.tabId;
+      s.audit = appendAudit(s.audit, { kind: "tab-close-others",
+        detail: action.tabId,
+        evidence: `tab=${action.tabId} closed=${closing.map(t => t.id).join(",")} tabs=${s.tabs.length}` },
+        auditNow);
+      break;
+    }
+    case "CLOSE_TABS_TO_RIGHT": {
+      // hour-91: close unpinned tabs after the named tab only;
+      // left tabs and pinned tabs (close-protected, hour-89) are
+      // kept. Forged tabId/time and a no-op refuse whole.
+      const idx = typeof action.tabId === "string"
+        ? s.tabs.findIndex(t => t.id === action.tabId) : -1;
+      if (idx < 0) { s.lastError = "close refused: tab not found"; break; }
+      if (!Number.isFinite(action.now) || action.now < 0)
+        { s.lastError = "close refused: invalid time"; break; }
+      const closing = s.tabs.slice(idx + 1).filter(t => t.pinned !== true);
+      if (!closing.length) {
+        s.lastError = "close refused: no closable tabs to the right (pinned tabs are kept)";
+        break; }
+      if (capped("tab", 0, SHELL_CAPS.tabs)) break;
+      const closingIds = new Set(closing.map(t => t.id));
+      s.tabs = s.tabs.filter(t => !closingIds.has(t.id));
+      if (!s.tabs.some(t => t.id === s.activeTabId))
+        s.activeTabId = action.tabId;
+      s.audit = appendAudit(s.audit, { kind: "tab-close-right",
+        detail: action.tabId,
+        evidence: `tab=${action.tabId} closed=${closing.map(t => t.id).join(",")} tabs=${s.tabs.length}` },
+        auditNow);
+      break;
+    }
+    case "CLOSE_TABS_TO_LEFT": {
+      // hour-93: close unpinned tabs before the named tab only;
+      // right tabs and pinned tabs (close-protected, hour-89) are
+      // kept. Forged tabId/time and a no-op refuse whole.
+      const idx = typeof action.tabId === "string"
+        ? s.tabs.findIndex(t => t.id === action.tabId) : -1;
+      if (idx < 0) { s.lastError = "close refused: tab not found"; break; }
+      if (!Number.isFinite(action.now) || action.now < 0)
+        { s.lastError = "close refused: invalid time"; break; }
+      const closing = s.tabs.slice(0, idx).filter(t => t.pinned !== true);
+      if (!closing.length) {
+        s.lastError = "close refused: no closable tabs to the left (pinned tabs are kept)";
+        break; }
+      if (capped("tab", 0, SHELL_CAPS.tabs)) break;
+      const closingIds = new Set(closing.map(t => t.id));
+      s.tabs = s.tabs.filter(t => !closingIds.has(t.id));
+      if (!s.tabs.some(t => t.id === s.activeTabId))
+        s.activeTabId = action.tabId;
+      s.audit = appendAudit(s.audit, { kind: "tab-close-left",
+        detail: action.tabId,
+        evidence: `tab=${action.tabId} closed=${closing.map(t => t.id).join(",")} tabs=${s.tabs.length}` },
+        auditNow);
       break;
     }
     case "SELECT_TAB":
@@ -585,6 +720,7 @@ export function deserializeState(json) {
       if (n === null || tabIds.has(t.id) || !isStr(t.title, 1000)
           || !isStr(t.url, 16384) || !isStr(t.pageText, 200000)
           || !isTime(t.createdAt)
+          || (t.pinned !== undefined && typeof t.pinned !== "boolean")
           || !Array.isArray(t.history) || t.history.length < 1 || t.history.length > SHELL_CAPS.history
           || !t.history.every(h => isStr(h, 16384))
           || !Number.isInteger(t.historyIndex)
@@ -592,6 +728,13 @@ export function deserializeState(json) {
           || t.history[t.historyIndex] !== t.url)
         return bad;
       tabIds.add(t.id); maxTab = Math.max(maxTab, n);
+    }
+    // hour-89: pinned-first invariant; a pinned tab after an
+    // unpinned one is shape-invalid, refused whole.
+    let seenUnpinned = false;
+    for (const t of st.tabs) {
+      if (t.pinned === true && seenUnpinned) return bad;
+      if (t.pinned !== true) seenUnpinned = true;
     }
     if (!tabIds.has(st.activeTabId) || st.counters.tab < maxTab) return bad;
     const msgIds = new Set(); let maxMsg = 0;
@@ -642,7 +785,8 @@ export function deserializeState(json) {
         title: t.title.includes("://")
           ? (url === "about:blank" ? "New tab" : new URL(url).hostname) : t.title,
         url, history: t.history.map(cleanUrl), historyIndex: t.historyIndex,
-        pageText: t.pageText, createdAt: t.createdAt };
+        pageText: t.pageText, createdAt: t.createdAt,
+        pinned: t.pinned === true };
     });
     return { ok: true, state: { version: 1, tabs, activeTabId: st.activeTabId,
       messages: st.messages.map(m => ({ id: m.id, role: m.role, text: m.text, at: m.at, tabId: m.tabId })),

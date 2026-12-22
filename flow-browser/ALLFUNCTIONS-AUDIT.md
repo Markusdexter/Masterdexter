@@ -522,3 +522,96 @@ on exit, no storage leak. Hour 86 left no log entry; baseline
 re-measured 187/187. Suite 189/189 x2. WARN stays (plan only, no
 fetch/download manager; Tauri/Rust + local AI absent, Manager PC
 retest deciding).
+
+## hour-88 move tab left/right (2026-12-21 14:00 CET)
+Header "Move tab left"/"Move tab right" (move-tab-left/right);
+inventory pins updated deliberately. Core MOVE_TAB strict: existing
+string tabId, direction exactly -1 or 1, finite now>=0; forged/
+unknown/non-string tabId, direction 0/2/"left"/NaN and invalid times
+refused whole (deep-equal except lastError, audit unchanged). Swap
+with neighbour only: url/history/pageText/title and activeTabId
+untouched (moving a non-active tab keeps the active tab), audit
+tab-move ids/positions/count only, no history visit; edge move
+(first+left / last+right) honest lastError with no mutation and no
+audit entry; audit-cap refusal via capped() with no mutation.
+Metamorphic left-then-right restores the original order exactly.
+Private tab reorders within the privateTabs Map only (storage
+byte-identical, no audit/history leak, edge honest); global Private
+move session-only, discarded on exit. Baseline re-measured 189/189.
+Suite 191/191 x2. WARN stays (plan only, no fetch/download manager;
+Tauri/Rust + local AI absent measured, Manager PC retest deciding).
+
+## hour-89 pin/unpin tab (2026-12-21 15:00 CET)
+Header "Pin tab"/"Unpin tab" (pin-tab, label follows active tab);
+inventory pins updated deliberately. Core SET_TAB_PINNED strict:
+existing string tabId, pinned exactly boolean, finite now>=0;
+forged/unknown/non-boolean/invalid-time and no-op pin-state refused
+whole (deep-equal except lastError, audit unchanged). Pinned group
+stays first: pinning moves tab to end of pinned group, unpinning to
+start of unpinned group; pinned tab close refused until unpinned
+(core + private overlay), MOVE_TAB never crosses pin boundary
+(either direction), duplicate/restore/new tabs unpinned (duplicate
+of pinned inserts after pinned group). Audit tab-pin/tab-unpin
+ids/counts only, no history visit; deserialize: legacy tabs without
+pinned load unpinned, forged pinned type and pinned-after-unpinned
+order refused whole, pinned round-trips. Private pin memory-only
+(storage byte-identical, close-protected); global Private pin
+session-only, discarded on exit. Baseline re-measured 191/191
+(hour-88 branch push had not landed; branch head 7824b91f verified).
+Suite 193/193. WARN stays (plan-only downloads, no fetch/download
+manager; Tauri/Rust + local AI absent measured, Manager PC retest
+deciding).
+
+## hour-90 close other tabs (2026-12-21 16:00 CET)
+Header "Close other tabs" (close-other-tabs); inventory pins updated
+deliberately. Core CLOSE_OTHER_TABS strict: existing string tabId,
+finite now>=0; forged/unknown/non-string tabId and invalid times
+refused whole (deep-equal except lastError, audit unchanged). Keeps
+the named tab and every pinned tab, closes the rest in one audited
+change (tab-close-others ids/counts only, no url, no history visit);
+no-op (nothing closable) refused whole with no audit. Successfully
+closed normal tabs enter the memory-only reopen stack (cap 10,
+discard disclosed); private close-others closes other unpinned
+private tabs only, normal tabs untouched, storage byte-identical;
+global Private session-only, discarded on exit, closed tabs never
+enter the reopen stack. Metamorphic: pinned tab survives whichever
+tab is kept; audit-cap refused, no mutation. Baseline re-measured
+193/193 (branch head 7824b91f hour-87 verified; hours 88-89 unpushed
+at hour-90 start). Suite 195/195 x2. WARN stays (plan-only
+downloads, no fetch/download manager; Tauri/Rust + local AI absent
+measured, Manager PC retest deciding).
+
+## hour-91 close tabs to the right (2026-12-21 17:00 CET)
+Header "Close tabs to the right" (close-tabs-right); inventory pins
+updated deliberately. Core CLOSE_TABS_TO_RIGHT strict: existing
+string tabId, finite now>=0; forged/unknown/non-string tabId and
+invalid times refused whole (deep-equal except lastError, audit
+unchanged). Closes only unpinned tabs after the named tab; left
+tabs and pinned tabs kept; audit tab-close-right ids/counts only,
+no url, no history visit; no-op (nothing closable to the right)
+refused whole with no audit. Closed normal tabs enter the
+memory-only reopen stack (cap 10, discard disclosed); private
+close-right memory-only, normal untouched, storage byte-identical;
+global Private session-only, discarded on exit, never reopen stack.
+Metamorphic: closing right of tab-k keeps exactly tabs up to k;
+audit-cap refused, no mutation. Baseline re-measured 195/195.
+WARN stays (plan-only downloads, no fetch/download manager;
+Tauri/Rust + local AI absent measured, Manager PC retest deciding).
+
+## hour-93 close tabs to the left (2026-12-21 19:00 CET)
+Header "Close tabs to the left" (close-tabs-left); inventory pins
+updated deliberately. Core CLOSE_TABS_TO_LEFT strict: existing
+string tabId, finite now>=0; forged/unknown/non-string tabId and
+invalid times refused whole (deep-equal except lastError, audit
+unchanged). Closes only unpinned tabs before the named tab; right
+tabs and pinned tabs kept; audit tab-close-left ids/counts only,
+no url, no history visit; no-op (nothing closable to the left)
+refused whole with no audit. Closed normal tabs enter the
+memory-only reopen stack (cap 10, discard disclosed); private
+close-left memory-only, normal untouched, storage byte-identical;
+global Private session-only, discarded on exit, never reopen stack.
+Metamorphic: closing left of tab-k keeps exactly tabs from k on;
+audit-cap refused, no mutation. Hour 92 left no log entry;
+baseline re-measured 197/197. Suite 199/199 x2. WARN stays
+(plan-only downloads, no fetch/download manager; Tauri/Rust +
+local AI absent measured, Manager PC retest deciding).
