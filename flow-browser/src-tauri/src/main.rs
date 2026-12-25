@@ -1,7 +1,9 @@
-// Flow Browser Rust core entry — UNVERIFIED scaffold, not compiled
-// (rustc/cargo absent on build machine 2026-12-17). Kernel/Broker/SQLite
-// land in the next slice behind oracle tests; this entry only opens the
-// shell window so the structure is honest, not a claimed binary.
+// Flow Browser Rust core entry — UNVERIFIED scaffold.
+// Measured 2026-12-25: rustc 1.98.1 + cargo present on this machine.
+// cargo check fails: missing pkg-config and glib-2.0 headers
+// (libwebkit2gtk-4.1-dev / gtk-3-dev). No sudo available to install.
+// Kernel/Broker/SQLite land in a later slice behind oracle tests.
+// This entry only opens the shell window; do not claim a binary.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {

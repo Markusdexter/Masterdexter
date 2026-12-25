@@ -62,3 +62,21 @@ SKIPPED: Tauri/Rust compile (rustc/cargo absent, UNVERIFIED scaffold);
   verification (UNVERIFIED, idea only); llama.cpp/Ollama wiring;
   Windows WebView2 proof (Manager PC); hourly loop scheduling (parent,
   next run 22:00 CET). Freebuff snapshot not run/modified/deleted.
+
+## build-002 — 2026-12-25T08:25:00Z (loop)
+Focus: Security / toolchain honesty (Tauri compile attempt).
+Documents read: FLOW_BROWSER_MASTER.md (v1.1), README.md, PROVENANCE.md,
+CREDITS.md, BUILD-LOG.md, core.mjs, app.mjs, tests.
+Measured: Node v20.20.2 (this environment), rustc 1.98.1 + cargo present
+(previous claim of absence was environment-specific). Existing tests
+re-run: 18/18 pass on node --test tests/core.test.mjs tests/ui.test.mjs.
+cargo check in src-tauri/: reaches dependency resolution then fails
+custom build of glib-sys — pkg-config not found, glib-2.0 headers missing.
+No sudo, cannot apt install pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev.
+Scaffold comments updated with this measurement. No binary claimed.
+No fake PASS. Cloud remains OFF. Approval queue empty until real use.
+Next: install system deps on a machine with sudo, or Manager Windows PC
+WebView2 retest; then SQLite Broker in Rust behind oracle tests.
+status: WARN
+SKIPPED: successful Tauri binary (system deps absent); local model wiring;
+fork candidate licence fetch (still UNVERIFIED idea-only).

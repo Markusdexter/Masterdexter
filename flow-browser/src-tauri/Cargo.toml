@@ -1,6 +1,7 @@
-# Flow Browser Tauri core — scaffold, UNVERIFIED: rustc/cargo absent on the
-# build machine 2026-12-17, this has not been compiled. Versions must be
-# verified against crates.io before first build; do not claim a binary.
+# Flow Browser Tauri core — scaffold, UNVERIFIED.
+# Measured 2026-12-25: rustc 1.98.1 present; cargo check fails missing
+# pkg-config + glib-2.0 / WebKitGTK headers (no sudo). Versions must be
+# verified against crates.io before first successful build; do not claim a binary.
 [package]
 name = "flow-browser"
 version = "0.1.0"
