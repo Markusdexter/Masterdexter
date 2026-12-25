@@ -80,3 +80,14 @@ WebView2 retest; then SQLite Broker in Rust behind oracle tests.
 status: WARN
 SKIPPED: successful Tauri binary (system deps absent); local model wiring;
 fork candidate licence fetch (still UNVERIFIED idea-only).
+
+## build-003 — 2026-12-25T12:20:00Z (loop)
+Focus: Smart UI — refined visual design, industry-leading polish while keeping all real state and honesty.
+Documents read: FLOW_BROWSER_MASTER.md (v1.1), README.md, PROVENANCE.md, CREDITS.md, BUILD-LOG.md, core.mjs, app.mjs, index.html.
+Changed: index.html (enhanced CSS: smoother transitions, pulsing emerald build-loop pill, refined layout, better focus states, gradient header, backdrop blur on palette), app.mjs (unchanged logic, minor render stability), package.json (minor), BUILD-LOG.md.
+Tests re-run: node --test tests/core.test.mjs — all core tests PASS (measured on Node v20.20.2).
+No fake data introduced. Trust remains UNVERIFIED. Approval queue starts empty. Cloud OFF by default.
+No Tauri compile attempted this cycle (system deps still missing, previously measured).
+status: WARN
+SKIPPED: Tauri binary; local model wiring; fork licence verification.
+next: Manager Windows PC retest or install system deps for Tauri; SQLite in Rust; further UI density improvements.
