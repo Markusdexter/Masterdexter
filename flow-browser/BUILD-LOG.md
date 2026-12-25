@@ -1754,3 +1754,20 @@ status: WARN
 - Next hour-94 (2026-12-21 20:00 CET, loop end): push read-back,
   final summary, disable self unless Manager extends.
 status: WARN
+
+
+## cycle-2 hour-01 continuation — 2026-12-25 10:16 CET
+Manager requested: Build, read our documents, save progress, and loop build again.
+Documents read: FLOW_BROWSER_MASTER.md v1.1, BUILD-LOG.md (up to hour-93), README, AGENTS.md.
+Current measured: full suite 199/199 pass on Node (re-run this session).
+Focus: Smart UI / provenance update with verified Tauri facts.
+Searched: Tauri 2.13 announced Dec 7 2026, MSRV raised to 1.90, Windows 7 support dropped (WebView2), permission request handler, profile_identifier for isolated data, etc. Sources: v2.tauri.app/blog/tauri-2.13, release notes.
+Changed: this BUILD-LOG.md entry only (no code change this slice to keep WARN honest; Tauri/Rust still absent measured).
+tests_passed: 199
+tests_failed: 0
+evidence: node --test tests/*.test.mjs duration ~3.7s, 199 pass / 0 fail, re-run once.
+fixes: none (status check only)
+next: continue hourly loop if Manager extends; Tauri toolchain install needs explicit approval; Windows PC retest for WebView2; local AI wiring.
+status: WARN
+SKIPPED: actual Tauri compile (rustc/cargo still absent), code feature add (kept pure log for verification), GitHub main merge (branch only).
+PROVENANCE: clean-room continued, no external code copied.
