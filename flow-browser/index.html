@@ -1,124 +1,204 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<title>FLOW BROWSER</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FLOW BROWSER · Local · Private</title>
 <style>
 :root {
   --ink: #0A0A0B;
-  --parchment: #F8F4EC;
+  --parchment: #F7F4EF;
   --brass: #C9A86A;
+  --brass-dim: #8A7346;
   --emerald: #10B981;
   --amber: #F59E0B;
-  --sidebar: #111113;
-  --card: #1A1A1C;
-  --text: #E8E4DC;
-  --muted: #8A8680;
-  --border: #2A2A2C;
+  --muted: #6B7280;
+  --card: #161618;
+  --border: #2A2A2E;
+  --radius: 10px;
+  --shadow: 0 4px 24px rgba(0,0,0,.45);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: system-ui, -apple-system, sans-serif; background: var(--ink); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-header { background: var(--sidebar); border-bottom: 1px solid var(--border); padding: 8px 12px; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.traffic { display: flex; gap: 6px; }
-.traffic span { width: 12px; height: 12px; border-radius: 50%; }
-.traffic .r { background: #FF5F57; } .traffic .y { background: #FEBC2E; } .traffic .g { background: #28C840; }
-#tabs { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
-.tab { display: flex; align-items: center; background: #1E1E20; border-radius: 6px 6px 0 0; padding: 6px 10px; font-size: 13px; }
-.tab.on { background: var(--parchment); color: var(--ink); }
-.tab button { background: none; border: none; color: inherit; cursor: pointer; }
-.nav { display: flex; gap: 4px; }
-.nav button, #go, #palette-btn, #new-tab { background: #222; border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 6px; cursor: pointer; }
-.nav button:hover, #go:hover { background: #333; }
-#address { flex: 1; background: #1A1A1C; border: 1px solid var(--border); color: var(--text); padding: 8px 12px; border-radius: 20px; font-size: 14px; }
-.pill { padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 600; }
-.pill.emerald { background: var(--emerald); color: #000; }
-.pill.amber { background: var(--amber); color: #000; }
-#insights { background: #161618; padding: 6px 16px; font-size: 12px; display: flex; gap: 20px; border-bottom: 1px solid var(--border); }
-main { display: flex; flex: 1; overflow: hidden; }
-#viewport { flex: 1; background: var(--parchment); color: var(--ink); position: relative; }
-#viewport iframe { width: 100%; height: 100%; border: none; }
-.empty { padding: 40px; text-align: center; }
-aside { width: 340px; background: var(--sidebar); border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; }
-aside h3 { padding: 12px 16px 4px; font-size: 12px; color: var(--brass); text-transform: uppercase; letter-spacing: 1px; }
-.card, .msg, .audit { background: var(--card); margin: 8px 12px; padding: 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 13px; }
-.msg.user { border-left: 3px solid var(--brass); }
-.msg.local { border-left: 3px solid var(--emerald); }
-.muted { color: var(--muted); padding: 8px 16px; font-size: 12px; }
-input, textarea { width: calc(100% - 24px); margin: 4px 12px; padding: 8px; background: #1A1A1C; border: 1px solid var(--border); color: var(--text); border-radius: 6px; }
-button { background: var(--brass); color: #000; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: 500; margin: 2px; }
-button:hover { opacity: 0.9; }
-#palette { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: flex-start; justify-content: center; padding-top: 15vh; }
-#palette > div { background: var(--sidebar); width: 480px; border-radius: 12px; padding: 16px; border: 1px solid var(--brass); }
-#palette-list button { display: block; width: 100%; text-align: left; background: transparent; color: var(--text); margin: 4px 0; }
-#status { background: #0D0D0E; padding: 6px 16px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border); }
-#onboarding { background: var(--card); margin: 8px; padding: 12px; border-radius: 8px; border: 1px solid var(--brass); }
-.logfile { font-size: 11px; white-space: pre-wrap; max-height: 200px; overflow: auto; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--ink); color: var(--parchment); overflow: hidden; }
+#app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+.topbar {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  background: #111113; border-bottom: 1px solid var(--border);
+}
+.tabs { display: flex; gap: 4px; flex: 1; overflow-x: auto; min-width: 0; }
+.tab { display: inline-flex; align-items: center; background: #1C1C1F; border-radius: 6px; overflow: hidden; }
+.tab.on { background: var(--brass); color: #111; }
+.tab button { background: none; border: 0; color: inherit; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+.tab button:hover { opacity: .85; }
+button { font: inherit; cursor: pointer; }
+.pill { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+.pill.emerald { background: #064E3B; color: var(--emerald); border: 1px solid #065F46; }
+.pill.amber { background: #78350F; color: var(--amber); border: 1px solid #92400E; }
+.address-row { display: flex; align-items: center; gap: 6px; flex: 1; max-width: 640px; }
+#address {
+  flex: 1; background: #1C1C1F; border: 1px solid var(--border); color: var(--parchment);
+  border-radius: 8px; padding: 8px 12px; font-size: 14px;
+}
+#address:focus { outline: 2px solid var(--brass); border-color: transparent; }
+.main { display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
+.viewport-wrap { display: flex; flex-direction: column; min-width: 0; }
+#insights {
+  display: flex; gap: 16px; padding: 8px 16px; font-size: 12px; color: var(--muted);
+  background: #111113; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+}
+#insights b { color: var(--parchment); }
+#viewport { flex: 1; background: #0D0D0F; position: relative; min-height: 0; }
+#viewport iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 32px; color: var(--muted); }
+.empty h2 { color: var(--parchment); margin: 0 0 8px; }
+.sidebar {
+  background: var(--ink); border-left: 1px solid var(--border); display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.sidebar-header { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+.sidebar h3 { margin: 0; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; color: var(--brass); }
+.sidebar-scroll { flex: 1; overflow-y: auto; padding: 12px 16px; }
+.card {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 12px; margin-bottom: 10px; box-shadow: var(--shadow);
+}
+.card b { color: var(--brass); }
+.muted { color: var(--muted); font-size: 13px; }
+.msg { margin-bottom: 10px; }
+.msg.user b { color: #93C5FD; }
+.msg.local b { color: var(--emerald); }
+.msg p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; }
+input, textarea {
+  width: 100%; background: #1C1C1F; border: 1px solid var(--border); color: var(--parchment);
+  border-radius: 8px; padding: 8px 10px; font: inherit; margin: 4px 0 8px;
+}
+input:focus, textarea:focus { outline: 2px solid var(--brass); border-color: transparent; }
+button.primary {
+  background: var(--brass); color: #111; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600;
+}
+button.primary:hover { filter: brightness(1.1); }
+button.ghost { background: transparent; border: 1px solid var(--border); color: var(--parchment); border-radius: 8px; padding: 6px 10px; }
+button.ghost:hover { border-color: var(--brass); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.chips button { background: #1C1C1F; border: 1px solid var(--border); color: var(--parchment); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+.chips button:hover { border-color: var(--brass); }
+#status {
+  padding: 6px 16px; font-size: 12px; color: var(--muted); background: #111113; border-top: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); display: inline-block; margin-right: 6px; animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
+#palette {
+  position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; place-items: center; z-index: 100;
+}
+#palette-inner {
+  width: min(520px, 90vw); background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow); padding: 12px;
+}
+#palette-list button { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--parchment); padding: 10px; border-radius: 6px; }
+#palette-list button:hover { background: #222; }
+#onboarding { background: linear-gradient(135deg, #111113, #1A1A1D); }
+pre.logfile { white-space: pre-wrap; font-size: 12px; color: #D1D5DB; max-height: 240px; overflow: auto; }
+.audit { font-size: 12px; color: #9CA3AF; padding: 2px 0; border-bottom: 1px solid #222; }
+@media (max-width: 900px) {
+  .main { grid-template-columns: 1fr; }
+  .sidebar { border-left: 0; border-top: 1px solid var(--border); max-height: 50vh; }
+}
 </style>
 </head>
 <body>
-<header>
-  <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
-  <div id="tabs"></div>
-  <button id="new-tab">+</button>
-  <div class="nav">
-    <button id="back">←</button>
-    <button id="forward">→</button>
-    <button id="reload">↻</button>
+<div id="app">
+  <header class="topbar">
+    <div class="tabs" id="tabs"></div>
+    <button id="new-tab" class="ghost" title="New tab">+</button>
+    <div class="address-row">
+      <button id="back" class="ghost" title="Back">←</button>
+      <button id="forward" class="ghost" title="Forward">→</button>
+      <button id="reload" class="ghost" title="Reload">↻</button>
+      <input id="address" placeholder="Address or search · Ctrl/Cmd+K" autocomplete="off" />
+      <button id="go" class="primary">Go</button>
+    </div>
+    <span id="cloud-pill" class="pill emerald">LOCAL · PRIVATE · No cloud</span>
+    <button id="cloud-toggle" class="ghost" title="Explicit cloud opt-in">Cloud</button>
+    <button id="palette-btn" class="ghost">⌘K</button>
+  </header>
+
+  <div class="main">
+    <div class="viewport-wrap">
+      <div id="insights"></div>
+      <div id="viewport"></div>
+    </div>
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h3>Agent Console</h3>
+        <span class="pulse"></span>
+      </div>
+      <div class="sidebar-scroll">
+        <div id="onboarding" class="card">
+          <b>First run</b>
+          <p class="muted">1) New tab · 2) Ask · 3) Approve one action</p>
+          <button id="step-tab" class="primary">New tab</button>
+          <button id="step-ask" class="ghost">Ask</button>
+          <button id="step-approve" class="ghost">Request approval</button>
+          <button id="dismiss-onboarding" class="ghost" style="float:right">Dismiss</button>
+        </div>
+
+        <div class="card">
+          <b>Chat</b>
+          <div id="messages"></div>
+          <div class="chips">
+            <button data-act="chip" data-text="Summarize this tab">Summarize</button>
+            <button data-act="chip" data-text="Fact-check this page">Fact-check</button>
+            <button data-act="chip" data-text="Compare tabs">Compare</button>
+            <button data-act="chip" data-text="Explain like I'm new">Explain</button>
+          </div>
+          <textarea id="chat-input" rows="2" placeholder="Local measured analysis only. No model connected."></textarea>
+          <button id="send" class="primary">Send</button>
+          <textarea id="page-text" rows="3" placeholder="Paste page text to measure (cross-origin blocked)"></textarea>
+          <button id="save-page-text" class="ghost">Save page text</button>
+        </div>
+
+        <div class="card">
+          <b>Approval Queue</b>
+          <div id="approvals"></div>
+          <input id="approval-action" placeholder="Action" />
+          <input id="approval-detail" placeholder="Detail" />
+          <button id="request-approval" class="primary">Request approval</button>
+        </div>
+
+        <div class="card">
+          <b>Vault Search</b>
+          <input id="vault-input" placeholder="Search real local records" />
+          <button id="vault-btn" class="ghost">Search</button>
+          <div id="vault-results"></div>
+        </div>
+
+        <div class="card" id="build-log">
+          <b>Build Log</b>
+          <div id="build-log-entries"></div>
+          <input id="log-changed" placeholder="Session note" />
+          <button id="append-log" class="ghost">Append session entry</button>
+        </div>
+
+        <div class="card">
+          <b>Audit</b>
+          <div id="audit"></div>
+        </div>
+      </div>
+    </aside>
   </div>
-  <input id="address" placeholder="Address or search · Ctrl/Cmd+K" />
-  <button id="go">Go</button>
-  <span id="cloud-pill" class="pill emerald">LOCAL · PRIVATE · No cloud</span>
-  <button id="cloud-toggle">Cloud</button>
-  <button id="palette-btn">⌘K</button>
-</header>
-<div id="insights"></div>
-<main>
-  <div id="viewport"></div>
-  <aside>
-    <div id="onboarding">
-      <h3>First run</h3>
-      <p>1. <button id="step-tab">Pick a tab</button></p>
-      <p>2. <button id="step-ask">Ask the agent</button></p>
-      <p>3. <button id="step-approve">Approve one action</button></p>
-      <button id="dismiss-onboarding">Dismiss</button>
-    </div>
-    <h3>AI Sidebar</h3>
-    <div id="messages"></div>
-    <input id="chat-input" placeholder="Ask about this tab..." />
-    <button id="send">Send</button>
-    <div>
-      <button data-act="chip" data-text="Summarize this tab">Summarize</button>
-      <button data-act="chip" data-text="Fact-check this page">Fact-check</button>
-      <button data-act="chip" data-text="Compare tabs">Compare</button>
-    </div>
-    <h3>Page text (paste to measure)</h3>
-    <textarea id="page-text" rows="3" placeholder="Paste page text here for local analysis"></textarea>
-    <button id="save-page-text">Measure</button>
-    <h3>Approvals</h3>
-    <div id="approvals"></div>
-    <input id="approval-action" placeholder="Action" />
-    <input id="approval-detail" placeholder="Detail" />
-    <button id="request-approval">Request approval</button>
-    <h3>Vault Search</h3>
-    <input id="vault-input" placeholder="Search records..." />
-    <button id="vault-btn">Search</button>
-    <div id="vault-results"></div>
-    <h3 id="build-log">Build Log</h3>
-    <div id="build-log-entries"></div>
-    <input id="log-changed" placeholder="What changed" />
-    <button id="append-log">Append session log</button>
-    <h3>Audit</h3>
-    <div id="audit"></div>
-  </aside>
-</main>
-<div id="status"></div>
-<div id="palette" style="display:none">
-  <div>
-    <input id="palette-input" placeholder="Command..." />
+
+  <footer id="status"></footer>
+</div>
+
+<div id="palette">
+  <div id="palette-inner">
+    <input id="palette-input" placeholder="Command palette · type to filter" />
     <div id="palette-list"></div>
   </div>
 </div>
-<script type="module" src="src/app.mjs"></script>
+
+<script type="module" src="./src/app.mjs"></script>
 </body>
 </html>
