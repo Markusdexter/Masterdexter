@@ -55,9 +55,16 @@ function render() {
   $("address").value = tab.url === "about:blank" ? "" : tab.url;
   $("cloud-pill").textContent = state.cloudEnabled ? "CLOUD OPT-IN ON" : "LOCAL · PRIVATE · No cloud";
   $("cloud-pill").className = "pill " + (state.cloudEnabled ? "amber" : "emerald");
+  const isHttps = tab.url.startsWith("https:");
+  const lockEl = $("lock");
+  if (lockEl) {
+    lockEl.textContent = isHttps ? "🔒" : (tab.url === "about:blank" ? "○" : "⚠");
+    lockEl.title = isHttps ? "HTTPS — measured secure channel" : (tab.url === "about:blank" ? "No page" : "HTTP — not encrypted");
+  }
   $("insights").innerHTML =
     `<span>Host: <b>${esc(tab.url === "about:blank" ? "none" : new URL(tab.url).hostname)}</b></span>` +
-    `<span>Protocol: <b>${esc(tab.url.startsWith("https:") ? "https" : tab.url === "about:blank" ? "none" : "http")}</b></span>` +
+    `<span>Protocol: <b>${esc(isHttps ? "https" : tab.url === "about:blank" ? "none" : "http")}</b></span>` +
+    `<span>History depth: <b>${tab.history.length}</b></span>` +
     `<span>Page text: <b>${tab.pageText ? `${a.words} words · ~${a.readingMinutes} min` : "UNVERIFIED (not read cross-origin)"}</b></span>` +
     `<span>Trust: <b>UNVERIFIED</b> (no scoring model connected)</span>`;
   $("viewport").innerHTML = tab.url === "about:blank"
