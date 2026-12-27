@@ -1,4 +1,4 @@
-import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit } from "./core.mjs";
+import { createShellState, shellReduce, serializeState, deserializeState, analyzeText, verifyAudit, validateEnvelope } from "./core.mjs";
 
 const KEY = "flow-browser-state-v1";
 let state, loadNote = "";
@@ -142,6 +142,23 @@ $("dismiss-onboarding").onclick = () => { onboarding = false; render(); };
 $("step-tab").onclick = () => dispatch({ type: "NEW_TAB" });
 $("step-ask").onclick = () => dispatch({ type: "SEND_CHAT", text: "Summarize this tab" });
 $("step-approve").onclick = () => dispatch({ type: "REQUEST_APPROVAL", action: "onboarding action", detail: "Approve or deny me in the queue" });
+
+$("validate-env").onclick = () => {
+  const env = {
+    taskId: $("env-task").value || "eq-demo",
+    goal: $("env-goal").value || "Demonstrate envelope validation",
+    constraints: ["no cloud", "max 10 min"],
+    outputContract: "summary + sources + diff + test log + SKIPPED + PROVENANCE",
+    maxTokens: 8000,
+    allow: [{ path: "/work/eq-demo/", perm: "write" }],
+    deny: ["/system/", "/vault/", "/keys/", "/modules/", "/.git/"],
+    successCriteria: ["envelope validates", "audit records decision"],
+    failureCriteria: ["missing fields", "token expired"]
+  };
+  const r = validateEnvelope(env);
+  $("env-result").textContent = r.ok ? "Envelope VALID — task may proceed with token." : "Envelope INVALID: " + r.errors.join("; ");
+  $("env-result").style.color = r.ok ? "var(--emerald)" : "var(--amber)";
+};
 
 fetch("BUILD-LOG.md").then(r => r.ok ? r.text() : Promise.reject(new Error(String(r.status))))
   .then(t => { buildLogFile = t; render(); }).catch(() => render());

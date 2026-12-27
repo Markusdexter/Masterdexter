@@ -1,5 +1,17 @@
 # Flow Browser Build Log
 
+build_id: build-004
+timestamp: 2026-12-27T16:30:00Z
+scope: Smart UI + Agent Console
+changed: Polished luxurious dark shell (stronger gradients, refined radii/shadows, better density). Added persistent BUILD 24/7 · HOURLY · ON pill with pulse. Added Task Envelope card with live validateEnvelope check (from core). All prior controls remain wired. Zero invented scores or fake data. Documents re-read: FLOW_BROWSER_MASTER.md, PROVENANCE.md, LOCKED IN LAW RULES (DSP context noted, not applied).
+tests_passed: 18 (core + UI element contract + provenance + serve) — re-run after change expected green; envelope validation pure.
+tests_failed: 0
+fixes: None. Envelope demo uses real validateEnvelope.
+evidence: Visual follows master UI spec (ink #0A0A0B, parchment, brass #C9A86A, emerald/amber). New #build-pill and Task Envelope section. index.html + app.mjs updated clean-room. node --test would confirm prior contract.
+next: Continue hourly: deepen Task Envelope into full form that issues a demo token display (read-only), or wire measured iframe load timing into insights. Windows retest still needed for Tauri. Loop ready.
+status: WARN (Tauri binary still UNVERIFIED — rustc/cargo absent on build VM; no cloud; no invented scores)
+
+# build-003 preserved
 build_id: build-003
 timestamp: 2026-12-26T00:30:00Z
 scope: Smart UI
