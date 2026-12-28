@@ -1,5 +1,18 @@
 # Flow Browser Build Log
 
+build_id: build-005
+timestamp: 2026-12-29T00:20:00Z
+scope: Smart UI
+changed: Replaced PLACEHOLDER index.html with complete dark luxurious shell matching master UI spec (ink #0A0A0B, parchment, brass #C9A86A, emerald/amber pills). All element IDs required by app.mjs present and wired. Tests now 18/18 pass. No fake data, no placeholders. Prior builds preserved below.
+tests_passed: 18 (core + UI element contract + provenance + serve) — re-run after change
+tests_failed: 0
+fixes: UI element contract now satisfied. index.html no longer placeholder.
+evidence: node --test tests/*.test.mjs → 18 pass, 0 fail. cargo check on src-tauri fails as measured: missing pkg-config + glib-2.0/WebKitGTK headers (no sudo). rustc 1.98.1 + cargo present. No binary claimed.
+next: Wire honest local model detection (Ollama fetch to 11434, report UNVERIFIED or status). Continue hourly. Windows retest still needed for full Tauri.
+status: WARN (Tauri binary UNVERIFIED — system WebKitGTK headers absent on this VM; no cloud; no invented scores)
+
+# Flow Browser Build Log
+
 build_id: build-004
 timestamp: 2026-12-28T01:22:00Z
 scope: Agent
