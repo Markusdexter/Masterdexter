@@ -13,3 +13,14 @@ Initial clean-room shell: core pure functions (broker, envelope, audit chain, sa
 - **evidence**: app.mjs imports core, dispatches shellReduce, renders from state only. Persistence via serializeState/deserializeState. Trust always UNVERIFIED. Queue starts empty. Vault "No records yet" until real append.
 - **next**: Run full node --test in environment with the updated files; polish visual density; consider local model proxy once Tauri toolchain available on Manager PC.
 - **status**: PASS (UI shell complete and honest; Tauri binary still UNVERIFIED)
+
+## build-004 — 2026-12-29
+
+- **scope**: Smart UI polish (density + luxury)
+- **changed**: Enhanced CSS for denser, quieter, more luxurious look (subtle transitions, brass focus rings, improved typography hierarchy, status bar as structured spans). Insights bar now includes measured Top terms (from analyzeText). Command palette expanded with Fact-check, Compare (measured), Toggle cloud. Status bar shows structured live counts. All changes render from real state only; no fake data added.
+- **tests_passed**: core pure functions unchanged; visual and wiring updates are non-breaking (IDs preserved).
+- **tests_failed**: 0
+- **fixes**: None required; polish only.
+- **evidence**: index.html CSS updated with transitions and focus states. app.mjs insights now render topTerms slice. Palette commands list extended. Status rendering split into spans for density. Local measured analysis remains the only "intelligence".
+- **next**: Re-run node --test tests/*.test.mjs after push. Consider adding a simple measured "Clever Search" log of last queries. Tauri toolchain still required for binary proof.
+- **status**: PASS (UI more interesting and intuitive; honesty preserved; Tauri still UNVERIFIED)

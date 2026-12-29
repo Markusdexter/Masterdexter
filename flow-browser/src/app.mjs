@@ -61,11 +61,14 @@ function render() {
   // Insights
   const insights = $("insights");
   const analysis = analyzeText(tab.pageText);
+  const host = tab.url === "about:blank" ? "none" : (() => { try { return new URL(tab.url).hostname; } catch { return "invalid"; } })();
+  const top = analysis.topTerms.slice(0, 3).map(t => `${t.term}×${t.count}`).join(", ") || "—";
   insights.innerHTML = `
-    <span>Host: <b>${tab.url === "about:blank" ? "none" : new URL(tab.url).hostname}</b></span>
+    <span>Host: <b>${host}</b></span>
     <span>Words: <b>${analysis.words}</b></span>
     <span>Read: <b>${analysis.readingMinutes || 0} min</b></span>
     <span>Trust: <b>UNVERIFIED</b></span>
+    <span>Top: <b>${top}</b></span>
     <span>Takeaway: ${analysis.firstSentence || "No page text measured"}</span>
   `;
 
@@ -132,7 +135,9 @@ function render() {
   pill.className = "pill " + (state.cloudEnabled ? "amber" : "emerald");
 
   // Status
-  $("status").textContent = `Tabs: ${state.tabs.length} · Messages: ${state.messages.length} · Approvals: ${state.approvals.length} · Audit OK: ${verifyAudit(state.audit).ok} · Sandbox ON`;
+  $("status-tabs").textContent = `Tabs: ${state.tabs.length}`;
+  $("status-msgs").textContent = `Messages: ${state.messages.length}`;
+  $("status-audit").textContent = `Audit OK: ${verifyAudit(state.audit).ok}`;
 
   if (state.lastError) console.warn(state.lastError);
 }
@@ -211,10 +216,13 @@ const palInput = $("palette-input");
 const palList = $("palette-list");
 const commands = [
   { name: "Summarize active tab", run: () => { $("chat-input").value = "Summarize this tab"; $("send").click(); } },
+  { name: "Fact-check this page", run: () => { $("chat-input").value = "Fact-check the measured page text"; $("send").click(); } },
+  { name: "Compare tabs (measure only)", run: () => { $("chat-input").value = "Compare measured text across open tabs"; $("send").click(); } },
   { name: "New tab", run: () => dispatch({ type: "NEW_TAB" }) },
-  { name: "Show build log", run: () => $("build-log").scrollIntoView() },
+  { name: "Show build log", run: () => $("build-log").scrollIntoView({ behavior: "smooth" }) },
   { name: "Open vault search", run: () => $("vault-input").focus() },
   { name: "Request approval", run: () => $("approval-action").focus() },
+  { name: "Toggle cloud opt-in", run: () => dispatch({ type: "SET_CLOUD", enabled: !state.cloudEnabled }) },
 ];
 function showPalette() {
   palette.style.display = "flex";
