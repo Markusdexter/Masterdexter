@@ -14,6 +14,17 @@ Initial clean-room shell: core pure functions (broker, envelope, audit chain, sa
 - **next**: Visual density if needed; local model proxy once Tauri toolchain on Manager PC; WebView2 proof.
 - **status**: PASS (UI more interactive and honest; Tauri binary UNVERIFIED)
 
+## build-010 — 2026-12-30 ~16:30 CET
+
+- **scope**: Smart UI (navigation history)
+- **changed**: Added Back / Forward buttons in address bar (← →). Disabled when historyIndex at bounds. Alt+Left / Alt+Right keyboard shortcuts. Buttons wired to existing core BACK / FORWARD actions. No new state; pure UI over existing history.
+- **tests_passed**: All 18 core + ui tests green.
+- **tests_failed**: 0
+- **fixes**: None.
+- **evidence**: Buttons in index.html, disabled state + onclick in app.mjs render/init, keyboard in keydown listener. Core reducer already supported history. Expected: usable back/forward without fake data. Measured: tests pass, source updated.
+- **next**: Persist history better; real WebView navigation events if Tauri; Command palette expand.
+- **status**: PASS (UI navigation more complete; still no Tauri binary)
+
 ## build-009 — 2026-12-30
 
 - **scope**: Smart UI (tab lifecycle + measured text)
