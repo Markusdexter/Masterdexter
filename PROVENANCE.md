@@ -1,19 +1,21 @@
-# Provenance
+# PROVENANCE.md
 
-Not a fork. Clean-room replacement of Freebuff snapshot on 2026-12-17.
-Original snapshot in branch archive/freebuff-snapshot.
-No upstream code copied on trust.
-Fork candidates Forkit/Taser UNVERIFIED, idea references only, zero code
-copy, not fetched.
+## Flow Browser Clean-Room Shell
 
-- What was kept: nothing from the Freebuff/Codebuff snapshot in this
-  directory. Its LICENSE/NOTICE stay with that snapshot in the archive
-  branch; no Freebuff/Codebuff trademark is used here.
-- What was written: all code in `flow-browser/` is new clean-room code
-  for Manager's Flow Browser v1.1 direction, zero external dependencies.
-- What was deleted: nothing in this slice. The snapshot in `../repo/`
-  was not run, modified, or deleted; archiving/replacing it on GitHub is
-  the parent agent's batched push step.
-- Dependencies: none. Runtime proof uses Node v24.22.1 built-ins only.
-- Tauri scaffold in `src-tauri/` is new code, UNVERIFIED: rustc/cargo
-  absent on this machine (measured 2026-12-17), no binary claimed.
+**Date**: 2026-12-30  
+**Status**: Not a fork. Clean-room replacement of Freebuff snapshot.
+
+- Original repository content (Freebuff snapshot) is to be archived to branch `archive/freebuff-snapshot`.
+- This shell is a new Vite + React + TypeScript implementation of the Flow Browser UI specification from FLOW_BROWSER_MASTER.md.
+- No upstream Freebuff code was copied.
+- No Tauri/Rust yet (toolchain not present in this environment; pending Manager approval for full stack).
+- License: Apache-2.0 (to be confirmed on push).
+
+**What is new**:
+- Top bar with tabs, traffic lights, status pills
+- Address bar
+- Sidebar with chat (stub), approval queue (empty), build log
+- Dark luxurious theme matching spec (ink, parchment, brass, emerald)
+- No fake data, no placeholders in core logic
+
+**Next**: Integrate Tauri, real WebView, SQLite vault, capability tokens, etc.
