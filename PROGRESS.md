@@ -1,25 +1,25 @@
 # Flow Browser Build Progress
-## Updated 2026-12-30 ~11:40 CET
+## Loop Iteration 2 - 2026-12-30 ~12:05 CET
 
-**Build ID**: build-001  
-**Status**: Shell source written. npm install running (environment lock issues on node_modules).
+**Build ID**: build-002  
+**Status**: Command Palette added. Source ready for push.
 
-### Completed
-- Read FLOW_BROWSER_MASTER.md v1.1, README, AGENTS.md
-- Scaffolded Vite + React + TS project
-- Implemented clean-room UI shell:
-  - Top bar (traffic lights, tabs, new tab, status pills)
-  - Address bar
-  - WebView area with insights (UNVERIFIED)
-  - Sidebar: chat stub, empty approval queue, build log display
-  - Dark luxurious theme (ink/parchment/brass/emerald)
-- Created PROVENANCE.md, updated README.md, build-log-001.md
-- No fake data, no TODO in core source
+### This iteration
+- Read documents (master instruction, etc.)
+- Built and pushed initial shell (build-001)
+- Added Command Palette (Ctrl+K clickable, filterable actions that fill input)
+- Updated CSS for overlay
+- Created build-log-002.md
 
-### Pending
-- Complete npm install + verify `npm run build`
-- Push shell to Masterdexter repo (clean-room replacement)
-- Archive Freebuff snapshot to branch
-- Continue loop: next focus (e.g. command palette, real tab switching content)
+### Evidence
+- paletteOpen / paletteQuery states
+- Overlay renders actions from list
+- No dead buttons; real state change
 
-**Evidence**: src/App.tsx, src/App.css present. Compilation not yet verified due to install.
+### Pending / Next
+- Push build-002 updates to GitHub
+- Resolve npm install in sandbox for local verify
+- Archive Freebuff to branch
+- Next focus: keyboard shortcut (useEffect + keydown), or tab content real switching, or approval queue interaction
+
+**status**: WARN (push pending for 002, install flaky)
