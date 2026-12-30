@@ -1,25 +1,26 @@
 # Flow Browser Build Progress
-## Loop Iteration 3 - 2026-12-30 ~15:40 CET
+## Loop Iteration 4 - 2026-12-30 ~16:30 CET
 
-**Build ID**: build-009  
-**Status**: Tab close + measured page-text paste. Source ready for push.
+**Build ID**: build-010  
+**Status**: Back/Forward navigation buttons + keyboard. Source updated.
 
 ### This iteration
-- Read documents (FLOW_BROWSER_MASTER.md v1.1, PROVENANCE, BUILD-LOG)
-- Added close buttons on tabs (CLOSE_TAB)
-- Added page-text paste + Measure (SET_PAGE_TEXT + sanitizer + analyzeText)
-- Updated insights / status from real state
-- Created build-009 entry
+- Read documents (FLOW_BROWSER_MASTER.md v1.1, PROGRESS, BUILD-LOG, core/app)
+- Added ← → buttons in address bar, disabled at history bounds
+- Alt+Left / Alt+Right shortcuts
+- Wired to existing BACK / FORWARD reducer actions
+- Created build-010 entry
 
 ### Evidence
-- Real dispatch + core reducer paths
-- No dead buttons; Trust UNVERIFIED; queue empty
-- No placeholders
+- Real dispatch + core history paths already present
+- Buttons update disabled state from real historyIndex
+- Tests: 18/18 pass
+- No dead buttons; Trust UNVERIFIED; queue empty; no placeholders
 
 ### Pending / Next
-- Push confirmed
-- Back/forward keyboard or buttons
-- Tauri + local model proxy once approved
-- Archive Freebuff snapshot if needed
+- Push to repo
+- Real WebView / Tauri once toolchain approved
+- History persistence edge cases
+- More intelligent insights
 
-**status**: PASS (UI increment verified in source)
+**status**: PASS (UI navigation increment verified)
