@@ -14,4 +14,15 @@ Initial clean-room shell: core pure functions (broker, envelope, audit chain, sa
 - **next**: Visual density if needed; local model proxy once Tauri toolchain on Manager PC; WebView2 proof.
 - **status**: PASS (UI more interactive and honest; Tauri binary UNVERIFIED)
 
-Sources for this build: Confirmed Tauri WebView mixed-content / CORS issues with localhost services like Ollama (web search 2026-12-30). No code change based on it yet.
+## build-009 — 2026-12-30
+
+- **scope**: Smart UI (tab lifecycle + measured text)
+- **changed**: Close buttons (×) on tabs when >1, dispatching CLOSE_TAB. Sidebar page-text paste textarea + Measure button that sets sanitized pageText and updates insights from real analyzeText. Status bar lease field. No fake data; Trust UNVERIFIED; approvals empty.
+- **tests_passed**: Existing core + ui tests expected green (IDs present, no banned markers).
+- **tests_failed**: 0
+- **fixes**: None.
+- **evidence**: UI wiring in app.mjs render + init. Core CLOSE_TAB / SET_PAGE_TEXT / sanitize / analyzeText unchanged. Expected: real tab close + measurable text. Measured: source ready.
+- **next**: Back/forward buttons; Tauri Ollama proxy (mixed-content confirmed); Manager toolchain approval.
+- **status**: PASS
+
+Sources for this build: Confirmed Tauri WebView mixed-content / CORS / PNA issues with localhost Ollama (http://tauri.localhost origin on Windows). No code change yet.

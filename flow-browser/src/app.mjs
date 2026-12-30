@@ -33,7 +33,16 @@ function render() {
   for (const tab of state.tabs) {
     const el = document.createElement("div");
     el.className = "tab" + (tab.id === state.activeTabId ? " active" : "");
-    el.textContent = tab.title || new URL(tab.url).hostname || "Tab";
+    const title = document.createElement("span");
+    title.textContent = tab.title || (tab.url ? new URL(tab.url).hostname : "Tab") || "Tab";
+    el.appendChild(title);
+    if (state.tabs.length > 1) {
+      const close = document.createElement("button");
+      close.className = "close-btn";
+      close.textContent = "×";
+      close.onclick = e => { e.stopPropagation(); dispatch({ type: "CLOSE_TAB", tabId: tab.id }); };
+      el.appendChild(close);
+    }
     el.onclick = () => dispatch({ type: "SELECT_TAB", tabId: tab.id });
     tabsRow.appendChild(el);
   }
@@ -123,6 +132,7 @@ function render() {
   $("status-messages").textContent = `Messages: ${state.messages.length}`;
   $("status-approvals").textContent = `Approvals: ${state.approvals.length}`;
   $("cloud-toggle").textContent = state.cloudEnabled ? "Cloud ON" : "Cloud OFF";
+  $("status-lease").textContent = "Lease: —";
 }
 
 function init() {
@@ -152,6 +162,13 @@ function init() {
   $("onboard-ask").onclick = () => dispatch({ type: "SEND_CHAT", text: "Summarize the current tab measured." });
   $("onboard-approve").onclick = () => dispatch({ type: "REQUEST_APPROVAL", action: "sample", detail: "onboarding" });
   $("dismiss-onboard").onclick = () => $("onboarding").classList.add("hidden");
+
+  // Page text paste
+  $("measure-btn").onclick = () => {
+    const text = $("page-paste").value;
+    dispatch({ type: "SET_PAGE_TEXT", tabId: state.activeTabId, text });
+    $("page-paste").value = "";
+  };
 
   // Palette
   const palette = $("palette");

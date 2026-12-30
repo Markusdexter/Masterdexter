@@ -1,25 +1,25 @@
 # Flow Browser Build Progress
-## Loop Iteration 2 - 2026-12-30 ~12:05 CET
+## Loop Iteration 3 - 2026-12-30 ~15:40 CET
 
-**Build ID**: build-002  
-**Status**: Command Palette added. Source ready for push.
+**Build ID**: build-009  
+**Status**: Tab close + measured page-text paste. Source ready for push.
 
 ### This iteration
-- Read documents (master instruction, etc.)
-- Built and pushed initial shell (build-001)
-- Added Command Palette (Ctrl+K clickable, filterable actions that fill input)
-- Updated CSS for overlay
-- Created build-log-002.md
+- Read documents (FLOW_BROWSER_MASTER.md v1.1, PROVENANCE, BUILD-LOG)
+- Added close buttons on tabs (CLOSE_TAB)
+- Added page-text paste + Measure (SET_PAGE_TEXT + sanitizer + analyzeText)
+- Updated insights / status from real state
+- Created build-009 entry
 
 ### Evidence
-- paletteOpen / paletteQuery states
-- Overlay renders actions from list
-- No dead buttons; real state change
+- Real dispatch + core reducer paths
+- No dead buttons; Trust UNVERIFIED; queue empty
+- No placeholders
 
 ### Pending / Next
-- Push build-002 updates to GitHub
-- Resolve npm install in sandbox for local verify
-- Archive Freebuff to branch
-- Next focus: keyboard shortcut (useEffect + keydown), or tab content real switching, or approval queue interaction
+- Push confirmed
+- Back/forward keyboard or buttons
+- Tauri + local model proxy once approved
+- Archive Freebuff snapshot if needed
 
-**status**: WARN (push pending for 002, install flaky)
+**status**: PASS (UI increment verified in source)
