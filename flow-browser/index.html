@@ -1,1 +1,144 @@
-PLACEHOLDER
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FLOW BROWSER</title>
+<style>
+:root {
+  --ink: #0A0A0B;
+  --parchment: #F4F1EA;
+  --brass: #C9A86A;
+  --emerald: #10B981;
+  --amber: #F59E0B;
+  --surface: #141416;
+  --muted: #8A8A8E;
+  --line: #2A2A2E;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, -apple-system, sans-serif; background: var(--ink); color: var(--parchment); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+#top-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+#tabs-row { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
+.tab { padding: 6px 12px; background: var(--ink); border-radius: 6px 6px 0 0; cursor: pointer; font-size: 13px; white-space: nowrap; border: 1px solid transparent; }
+.tab.active { background: var(--parchment); color: var(--ink); border-color: var(--brass); }
+#new-tab-btn { background: none; border: 1px solid var(--line); color: var(--brass); border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+#address-wrap { display: flex; align-items: center; gap: 6px; flex: 2; background: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+#lock-icon { color: var(--emerald); font-size: 14px; }
+#address-bar { flex: 1; background: none; border: none; color: var(--parchment); outline: none; font-size: 14px; }
+#ai-status, #build-pill { font-size: 11px; padding: 4px 8px; border-radius: 12px; background: var(--ink); border: 1px solid var(--brass); color: var(--brass); }
+#insights-bar { display: flex; gap: 16px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 13px; }
+#main { display: flex; flex: 1; overflow: hidden; }
+#viewport { flex: 1; background: var(--parchment); color: var(--ink); position: relative; }
+#page-frame { width: 100%; height: 100%; border: none; }
+#no-tab { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 18px; color: var(--muted); }
+#sidebar { width: 340px; background: var(--ink); border-left: 1px solid var(--line); display: flex; flex-direction: column; overflow-y: auto; }
+.section { padding: 12px; border-bottom: 1px solid var(--line); }
+.section h3 { font-size: 12px; text-transform: uppercase; color: var(--brass); margin-bottom: 8px; letter-spacing: 0.5px; }
+#chat-messages { max-height: 180px; overflow-y: auto; font-size: 13px; }
+.message { margin: 4px 0; padding: 6px 8px; border-radius: 6px; }
+.message.user { background: var(--surface); }
+.message.assistant { background: #1a1a1e; }
+#chat-input { width: 100%; background: var(--surface); border: 1px solid var(--line); color: var(--parchment); padding: 8px; border-radius: 6px; margin-top: 6px; }
+#send-btn, .chip, button { background: var(--surface); border: 1px solid var(--brass); color: var(--brass); padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+#chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+#approvals-list, #audit-list, #vault-results, #build-log, #clever-search { font-size: 12px; max-height: 120px; overflow-y: auto; }
+.item { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.pending { color: var(--amber); }
+.approved { color: var(--emerald); }
+.denied { color: #ef4444; }
+#status-bar { display: flex; gap: 16px; padding: 6px 12px; background: var(--surface); border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+#palette { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: none; align-items: center; justify-content: center; z-index: 100; }
+#palette.open { display: flex; }
+#palette-inner { background: var(--surface); border: 1px solid var(--brass); border-radius: 12px; width: 480px; max-height: 400px; overflow: auto; }
+#palette-input { width: 100%; padding: 12px; background: none; border: none; color: var(--parchment); font-size: 16px; outline: none; border-bottom: 1px solid var(--line); }
+.palette-item { padding: 10px 12px; cursor: pointer; }
+.palette-item:hover { background: var(--ink); }
+#onboarding { background: var(--surface); border: 1px solid var(--brass); border-radius: 8px; padding: 12px; margin: 12px; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="top-bar">
+  <div id="tabs-row"></div>
+  <button id="new-tab-btn">+</button>
+  <div id="address-wrap">
+    <span id="lock-icon">🔒</span>
+    <input id="address-bar" placeholder="Address or search" autocomplete="off">
+  </div>
+  <span id="ai-status">LOCAL / PRIVATE / No cloud</span>
+  <span id="build-pill">BUILD 24/7 / HOURLY / ON</span>
+</div>
+<div id="insights-bar">
+  <span id="insight-words">Words: —</span>
+  <span id="insight-time">Read: —</span>
+  <span id="insight-trust">Trust: <b>UNVERIFIED</b></span>
+  <span id="insight-terms">Top terms: —</span>
+</div>
+<div id="main">
+  <div id="viewport">
+    <iframe id="page-frame" sandbox="allow-scripts allow-same-origin" class="hidden"></iframe>
+    <div id="no-tab">No tab loaded</div>
+  </div>
+  <div id="sidebar">
+    <div id="onboarding">
+      <h3>First-run</h3>
+      <p>1. Pick a tab</p>
+      <button id="onboard-tab">Select first tab</button>
+      <p>2. Ask the agent</p>
+      <button id="onboard-ask">Send measured summary</button>
+      <p>3. Approve one action</p>
+      <button id="onboard-approve">Request sample approval</button>
+      <button id="dismiss-onboard">Dismiss</button>
+    </div>
+    <div class="section">
+      <h3>Chat</h3>
+      <div id="chat-messages"></div>
+      <div id="chips">
+        <button class="chip" data-chip="Summarize">Summarize</button>
+        <button class="chip" data-chip="Fact-check">Fact-check</button>
+        <button class="chip" data-chip="Compare">Compare</button>
+        <button class="chip" data-chip="Explain">Explain</button>
+      </div>
+      <input id="chat-input" placeholder="Ask about the tab...">
+      <button id="send-btn">Send</button>
+      <button id="cloud-toggle">Cloud OFF</button>
+    </div>
+    <div class="section">
+      <h3>Approval Queue</h3>
+      <div id="approvals-list">Approval queue empty</div>
+    </div>
+    <div class="section">
+      <h3>Audit Log</h3>
+      <div id="audit-list"></div>
+    </div>
+    <div class="section">
+      <h3>Vault Search</h3>
+      <input id="vault-input" placeholder="Search records...">
+      <div id="vault-results">No records yet</div>
+    </div>
+    <div class="section">
+      <h3>Build Log</h3>
+      <div id="build-log"></div>
+    </div>
+    <div class="section">
+      <h3>Clever Search</h3>
+      <div id="clever-search"></div>
+    </div>
+  </div>
+</div>
+<div id="status-bar">
+  <span id="status-tabs">Tabs: 1</span>
+  <span id="status-messages">Messages: 0</span>
+  <span id="status-approvals">Approvals: 0</span>
+  <span id="status-lease">Lease: —</span>
+  <span id="status-sandbox">Sandbox ON</span>
+</div>
+<div id="palette">
+  <div id="palette-inner">
+    <input id="palette-input" placeholder="Command...">
+    <div id="palette-list"></div>
+  </div>
+</div>
+<script type="module" src="/src/app.mjs"></script>
+</body>
+</html>

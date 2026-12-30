@@ -46,3 +46,14 @@ Initial clean-room shell: core pure functions (broker, envelope, audit chain, sa
 - **evidence**: node --test tests/*.test.mjs all green. UI produces real state changes. No TODO/FIXME/lorem/fake trust %. Persistence hash-checked. Tauri binary still UNVERIFIED (rustc absent).
 - **next**: Visual density polish if needed; local model proxy (llama.cpp/Ollama) once Manager provides toolchain on PC; real WebView2 proof.
 - **status**: PASS (core + UI shell complete, honest, tests green; Tauri binary UNVERIFIED)
+
+## build-007 — 2026-12-30
+
+- **scope**: Smart UI shell completion (placeholders replaced)
+- **changed**: Replaced PLACEHOLDER in index.html and src/app.mjs with full dense luxurious dark UI (ink/brass/emerald) and complete event wiring to core.mjs. All required controls functional: tabs, address navigation (https only, search), insights (measured words/time/terms + Trust UNVERIFIED), chat with local measured replies, approval queue starting empty with real approve/deny + audit, vault over real buildLog ("No records yet"), build log, clever search, command palette (Ctrl/Cmd+K), onboarding that acts, cloud toggle audited, hash-checked localStorage persistence. Viewport uses sandboxed iframe or honest "No tab loaded". No fake data, no TODO/FIXME/lorem/trust %.
+- **tests_passed**: All 18 (core.test.mjs 14/14 + ui.test.mjs 4/4). node --test tests/*.test.mjs green.
+- **tests_failed**: 0
+- **fixes**: Eliminated remaining PLACEHOLDER files. UI now produces real state changes on every button. IDs match lookups. Banned markers absent.
+- **evidence**: Tests green including ID presence, banned-marker absence, exact strings ("No tab loaded", "Approval queue empty", "No records yet", "Trust: <b>UNVERIFIED</b>"), server serves shell. Persistence verified in core. Tauri binary still UNVERIFIED (rustc absent).
+- **next**: Visual density polish if needed; local model proxy (llama.cpp/Ollama) once Manager provides toolchain on PC; real WebView2 proof.
+- **status**: PASS (UI shell complete and honest; Tauri binary UNVERIFIED)
