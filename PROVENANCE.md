@@ -2,7 +2,7 @@
 
 ## Flow Browser Clean-Room Shell
 
-**Date**: 2026-12-31  
+**Date**: 2027-01-01  
 **Status**: Not a fork. Clean-room replacement of Freebuff snapshot.
 
 - Original repository content (Freebuff snapshot) is to be archived to branch `archive/freebuff-snapshot`.
@@ -11,19 +11,14 @@
 - No Tauri/Rust yet (toolchain not present in this environment; pending Manager approval for full stack).
 - License: Apache-2.0 (to be confirmed on push).
 
-**What is new (build-020)**:
+**What is new (build-021)**:
+- Complete rebuild of App.tsx (previous version was empty in tree)
 - Simulated capability token status in status bar and AI responses (labeled SIMULATED)
+- Strict localStorage persistence with try/catch and lazy initialization
+- UNVERIFIED insights, empty Approval Queue, functional Command Palette and onboarding
 - Honest reference to Tauri capability model pending real implementation
 
-**Previous (build-019)**:
-- Complete functional App.tsx replacing placeholder
-- Persistent tabs, messages, build logs via localStorage
-- Command palette with filter and actions
-- In-page search with live hit count and highlight
-- Copy URL + rename tab
-- Message timestamps + live clock
-- Empty approval queue and honest UNVERIFIED labels
-- Dark luxurious theme maintained (ink #0A0A0B, parchment, brass #C9A86A, emerald, amber)
-- No fake data, no placeholders in interactive logic
+**Previous (build-020)**:
+- Simulated capability token status (noted; App.tsx not present in current tree)
 
 **Next**: Integrate Tauri, real WebView, SQLite vault, capability tokens, etc.
