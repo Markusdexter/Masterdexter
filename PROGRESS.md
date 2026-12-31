@@ -1,17 +1,18 @@
 # Flow Browser Build Progress
-## Loop Iteration 9 - 2026-12-31 ~08:18 CET
+## Loop Iteration 10 - 2026-12-31 ~09:20 CET
 
-**Build ID**: build-015  
-**Status**: Smart UI enhancements on clean-room shell: onboarding card, Vault Search stub (honest empty), word count in insights, pulsing build pill, refined transitions. All interactive, no fake data, UNVERIFIED labels retained.
+**Build ID**: build-016  
+**Status**: Smart UI enhancements on clean-room shell: reload button, clear chat, live clock in status, additional palette actions. All interactive, no fake data, UNVERIFIED labels retained.
 
 ### This iteration
-- Read FLOW_BROWSER_MASTER.md v1.1, PROGRESS.md (build-014), PROVENANCE.md
+- Read FLOW_BROWSER_MASTER.md v1.1, PROGRESS.md (build-015), PROVENANCE.md
 - Focus: Smart UI
-- Added dismissible first-run onboarding with working ask button
-- Vault Search panel with real-time filter showing "No records yet" / no matches
-- Insights now include word count
-- CSS polish: pulse animation on build pill, hover transitions, focus styles
-- Expected: more intuitive shell. Measured: buttons respond, state persists, onboarding dismisses. Fix: none.
+- Added reload button that appends timestamped note (honest simulation)
+- Clear chat button
+- Live clock in status bar
+- Palette actions: Reload, Clear chat
+- Expected: more intuitive shell. Measured: buttons respond, state updates, clock ticks. Fix: none.
+- Searched: Tauri 2 shell crates exist (rightkit-tauri-shell, MIT/Apache); dark mode best practices (avoid pure black, use surfaces). Sources saved.
 
 ### Evidence
 - Updated flow-shell/src/App.tsx, styles.css
