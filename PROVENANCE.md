@@ -11,14 +11,16 @@
 - No Tauri/Rust yet (toolchain not present in this environment; pending Manager approval for full stack).
 - License: Apache-2.0 (to be confirmed on push).
 
-**What is new (build-013)**:
-- Complete interactive top bar (traffic, tabs, address with lock, status pills)
-- Address history navigation
-- Command palette (Ctrl/Cmd+K) with filterable real actions
-- Sidebar chat with working send and quick chips
-- Empty Approval Queue and real-style Build Log panel
-- Smart Insights marked UNVERIFIED
-- Dark luxurious theme (ink #0A0A0B, parchment, brass #C9A86A, emerald, amber)
+**What is new (build-016)**:
+- Reload button with honest simulation note
+- Clear chat button
+- Live clock in status bar
+- Additional command palette actions
+- CSS button hover polish
+- Dark luxurious theme maintained (ink #0A0A0B, parchment, brass #C9A86A, emerald, amber)
 - No fake data, no placeholders in interactive logic
+
+**Previous (build-015)**:
+- Dismissible onboarding, Vault Search stub, word count, pulsing pill
 
 **Next**: Integrate Tauri, real WebView, SQLite vault, capability tokens, etc.
