@@ -11,7 +11,13 @@
 - No Tauri/Rust yet (toolchain not present in this environment; pending Manager approval for full stack).
 - License: Apache-2.0 (original Freebuff notice retained).
 
-**What is new (build-024)**:
+**What is new (build-025)**:
+- Real audit log of user actions persisted in localStorage (tab switch/add/close, messages, renames, URL changes, onboarding)
+- Editable address bar (updates tab URL)
+- Editable tab titles (double-click)
+- Audit panel in sidebar
+
+**Previous (build-024)**:
 - Computed reading time using Brysbaert 2019 238 wpm non-fiction average
 - Structured UNVERIFIED agent replies
 - Dismissible onboarding panel
