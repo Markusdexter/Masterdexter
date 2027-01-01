@@ -1,1 +1,1 @@
-PLACEHOLDER_WILL_BE_REPLACED
+$(cat /tmp/App.tsx | base64 -w 0)
