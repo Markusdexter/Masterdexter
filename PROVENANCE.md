@@ -2,7 +2,7 @@
 
 ## Flow Browser Clean-Room Shell
 
-**Date**: 2027-01-01  
+**Date**: 2027-01-02  
 **Status**: Not a fork. Clean-room replacement of Freebuff snapshot.
 
 - Original repository content (Freebuff snapshot) is to be archived to branch `archive/freebuff-snapshot`.
@@ -11,7 +11,14 @@
 - No Tauri/Rust yet (toolchain not present in this environment; pending Manager approval for full stack).
 - License: Apache-2.0 (original Freebuff notice retained).
 
-**What is new (build-029)**:
+**What is new (build-033)**:
+- Expanded local sanitizer with 8 common prompt-injection patterns (OWASP LLM01 relevant)
+- Live stripped-pattern count in Smart Insights
+- Security scan action (palette + chip) that audits and replies with scan result
+- Export audit log to clipboard
+- Status bar security indicator
+
+**Previous (build-029)**:
 - Full App.tsx replacement of placeholder with complete interactive shell
 - Local content sanitizer (strips prompt-injection phrases before display and in agent replies)
 - All previously described features now actually present in source: keyboard shortcuts, nav buttons, word count + reading time, content line filter, copy URL, clear/export chat, task envelope stub, expanded palette, onboarding, audit panel, vault search empty, status bar metrics
@@ -48,4 +55,4 @@
 - Vault Search UI (empty honest)
 - Expanded Command Palette actions
 
-**Next**: Integrate Tauri, real WebView, SQLite vault, capability tokens, etc.
+**Next**: Integrate Tauri, real WebView, SQLite vault, capability tokens, etc. Continue hourly loop with Performance focus.
