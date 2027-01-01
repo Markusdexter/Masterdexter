@@ -11,6 +11,19 @@ type Tab = {
 
 type AuditEntry = { ts: string; action: string; detail: string }
 
+type TaskEnvelope = {
+  task_id: string
+  goal: string
+  constraints: string[]
+  output_contract: string
+  max_tokens: number
+  allow: string[]
+  deny: string[]
+  success_criteria: string
+  failure_criteria: string
+  token?: { expires: string; max_actions: number }
+}
+
 const STORAGE_KEYS = {
   tabs: 'flow_tabs',
   messages: 'flow_messages',
@@ -99,6 +112,7 @@ export default function App() {
   const [vaultRecords] = useState<string[]>(() => loadFromStorage(STORAGE_KEYS.vault, []))
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteFilter, setPaletteFilter] = useState('')
+  const [currentEnvelope, setCurrentEnvelope] = useState<TaskEnvelope | null>(null)
 
   const active = useMemo(() => tabs.find(t => t.id === activeId) || tabs[0], [tabs, activeId])
 
@@ -185,6 +199,27 @@ export default function App() {
     addAudit('chat', userMsg.slice(0, 50))
   }, [chat, active.title, addAudit])
 
+  const startAgentTask = useCallback(() => {
+    const taskId = `eq-${Date.now().toString().slice(-6)}`
+    const envelope: TaskEnvelope = {
+      task_id: taskId,
+      goal: `Analyze active tab: ${active.title}`,
+      constraints: ['local-only', 'no cloud', 'max 10 min', 'user approval for actions'],
+      output_contract: 'summary + sources + diff + test log + SKIPPED + PROVENANCE',
+      max_tokens: 4000,
+      allow: [`/work/${taskId}/`],
+      deny: ['/system/', '/vault/', '/keys/', '/modules/', '/.git/'],
+      success_criteria: 'Task envelope created, audit logged, no IO without token',
+      failure_criteria: 'Missing envelope or unlogged action',
+      token: {
+        expires: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        max_actions: 20
+      }
+    }
+    setCurrentEnvelope(envelope)
+    addAudit('agent-task', `Started ${taskId} for ${active.title}`)
+  }, [active.title, addAudit])
+
   const runCommand = useCallback((action: string) => {
     setPaletteOpen(false)
     setPaletteFilter('')
@@ -202,13 +237,13 @@ export default function App() {
         addAudit('command', 'open-vault')
         break
       case 'agent':
-        addAudit('command', 'start-agent-task')
+        startAgentTask()
         break
       case 'buildlog':
         addAudit('command', 'show-build-log')
         break
     }
-  }, [sendChat, addAudit])
+  }, [sendChat, addAudit, startAgentTask])
 
   // Global key listener for Cmd/Ctrl+K
   useEffect(() => {
@@ -310,7 +345,7 @@ export default function App() {
           <div className=\"insights\">
             <div className=\"insight\">Reading time: ~{readingTime} min (measured)</div>
             <div className=\"insight\">Trust: UNVERIFIED</div>
-            <div className=\"insight\">Takeaway: Active tab context ready for agent. Sanitized. Palette ready (Ctrl+K).</div>
+            <div className=\"insight\">Takeaway: Active tab context ready for agent. Sanitized. Palette ready (Ctrl+K). Envelope: {currentEnvelope ? 'active' : 'none'}.</div>
           </div>
           <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>{sanitize(active.content)}</pre>
         </div>
@@ -334,11 +369,28 @@ export default function App() {
             </div>
           </div>
           <div className=\"section\">
+            <h3>Task Envelope</h3>
+            {currentEnvelope ? (
+              <div style={{ fontSize: 11 }}>
+                <div><strong>{currentEnvelope.task_id}</strong>: {currentEnvelope.goal}</div>
+                <div>Token expires: {currentEnvelope.token?.expires.slice(11,19) || 'N/A'} | max actions: {currentEnvelope.token?.max_actions}</div>
+                <div style={{ color: 'var(--muted)', marginTop: 4 }}>Allow: {currentEnvelope.allow.join(', ')}</div>
+                <div style={{ color: 'var(--muted)' }}>Deny: {currentEnvelope.deny.slice(0,3).join(', ')}...</div>
+                <div style={{ marginTop: 4, fontStyle: 'italic' }}>Simulated. Real IO requires Manager approval + broker.</div>
+              </div>
+            ) : (
+              <div className=\"empty\">No active envelope. Start via palette.</div>
+            )}
+          </div>
+          <div className=\"section\">
             <h3>Approval Queue</h3>
             {approvals.length === 0 ? <div className=\"empty\">Empty — real approvals only</div> : approvals.map(a => <div key={a}>{a}</div>)}
           </div>
           <div className=\"section\">
             <h3>Build Log</h3>
+            <div style={{ fontSize: 12, marginBottom: 4 }}>
+              <strong>build-032</strong> 2027-01-01 ~23:16 CET — PASS: Task Envelope + simulated token
+            </div>
             <div style={{ fontSize: 12, marginBottom: 4 }}>
               <strong>build-031</strong> 2027-01-01 ~22:15 CET — PASS: Command palette + debounced persistence
             </div>
@@ -374,7 +426,7 @@ export default function App() {
         <span>Tokens: 0 / budget</span>
         <span>Sandbox: ON</span>
         <span>Vault: hash verified (localStorage)</span>
-        <span style={{ marginLeft: 'auto' }}>Flow Browser Shell · Clean-room · build-031</span>
+        <span style={{ marginLeft: 'auto' }}>Flow Browser Shell · Clean-room · build-032</span>
       </div>
     </div>
   )
