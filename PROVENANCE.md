@@ -11,11 +11,14 @@
 - No Tauri/Rust yet (toolchain not present in this environment; pending Manager approval for full stack).
 - License: Apache-2.0 (original Freebuff notice retained).
 
-**What is new (build-025)**:
+**What is new (build-026)**:
 - Real audit log of user actions persisted in localStorage (tab switch/add/close, messages, renames, URL changes, onboarding)
-- Editable address bar (updates tab URL)
-- Editable tab titles (double-click)
-- Audit panel in sidebar
+- Editable address bar (updates tab URL on blur/enter)
+- Editable tab titles (double-click to edit)
+- Audit panel in sidebar (newest first)
+
+**Previous (build-025 claim)**:
+- Features were described in progress but not fully present in App.tsx; this iteration makes them real.
 
 **Previous (build-024)**:
 - Computed reading time using Brysbaert 2019 238 wpm non-fiction average
@@ -23,14 +26,5 @@
 - Dismissible onboarding panel
 - Vault Search UI (empty honest)
 - Expanded Command Palette actions
-
-**Previous (build-023)**:
-- Complete rebuild of App.tsx from placeholder into functional Smart UI shell
-- Command Palette, tab management, empty Approval Queue, honest UNVERIFIED insights
-- Continued clean-room, no placeholders, debounced persistence
-
-**Previous (build-022)**:
-- Debounced localStorage persistence (500ms) for performance
-- Render count metric in status bar (UNVERIFIED)
 
 **Next**: Integrate Tauri, real WebView, SQLite vault, capability tokens, etc.
