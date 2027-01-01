@@ -1,25 +1,25 @@
 # Flow Browser Build Progress
-## Loop Iteration 25 - 2027-01-01 ~22:15 CET
+## Loop Iteration 26 - 2027-01-01 ~23:16 CET
 
-**Build ID**: build-031  
-**Status**: Performance + Smart UI: added Command Palette (Ctrl/Cmd+K) with filter + run actions, debounced localStorage persistence (useDebouncedEffect), chips now send immediately, more useCallback. All previous features retained. Honest UNVERIFIED retained for real model/WebView/SQLite.
+**Build ID**: build-032  
+**Status**: Agent: added Task Envelope type/display, simulated capability token (expires 10min, max_actions 20, allow/deny paths), start via palette or command. Audit logged. All previous features retained. Honest UNVERIFIED retained for real model/WebView/SQLite/broker.
 
 ### This iteration
-- Read FLOW_BROWSER_MASTER.md v1.1, PROGRESS.md (build-030), App.tsx
-- Focus: Performance / Smart UI
-- Expected: Palette opens on shortcut, filters, executes; persistence debounced to reduce writes; chips trigger send. Measured: code present, key listener added, debounce effect, chips call sendChat. Fix: none.
-- Searched: React debounce patterns 2026 (useEffect + setTimeout clear for autosave; useDebouncedValue recommended); Tauri command patterns for future IPC.
+- Read FLOW_BROWSER_MASTER.md v1.1, PROGRESS.md (build-031), src/App.tsx
+- Focus: Agent (task envelope)
+- Expected: Envelope created on Start Agent Task, displayed with token details, audit entry. Measured: state set, UI section renders, audit added. Fix: none.
+- Searched: Task envelope patterns from master instruction; capability token fields.
 
 ### Evidence
-- App.tsx updated with palette overlay, filtered commands, debounced effects, stable callbacks.
-- Build log in UI shows build-031.
-- No TODO, no placeholders, UNVERIFIED labels where appropriate.
+- src/App.tsx updated with TaskEnvelope type, currentEnvelope state, startAgentTask callback, new sidebar section.
+- Build log in UI shows build-032 at top.
+- No TODO, no placeholders, UNVERIFIED labels where appropriate (simulated token).
 - Persistence still loads/saves; audit/vault filter intact.
 
 ### Pending / Next
 - Real WebView via Tauri (requires Manager approval + toolchain)
 - SQLite for vault/audit/build_log (replace localStorage)
-- Real capability token broker
-- Continue hourly loop — next focus Agent (task envelope) or Security
+- Real capability token broker + Approval Queue population
+- Continue hourly loop — next focus Security or Performance
 
-**status**: PASS (palette + debounce + UX improvements added, honest, measurable local interactions)
+**status**: PASS (envelope + token simulation added, honest, measurable local interactions)
