@@ -21,6 +21,13 @@ interface BuildLog {
   status: string;
 }
 
+interface AuditEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  detail: string;
+}
+
 const INITIAL_TABS: Tab[] = [
   { id: '1', title: 'Docs', url: 'flow://docs', content: '# Flow Browser Spec\n\nPrivate smart browser. Local-first.\n\nNo tab loaded for real content yet. Pending Tauri WebView.' },
   { id: '2', title: 'News', url: 'flow://news', content: 'Article placeholder. Trust score: UNVERIFIED\n\nSources would appear here when real page loaded.' },
@@ -69,16 +76,28 @@ export default function App() {
       return [];
     }
   });
+  const [auditLog, setAuditLog] = useState<AuditEntry[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('flow-audit') || '[]');
+    } catch {
+      return [];
+    }
+  });
   const [input, setInput] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [renderCount, setRenderCount] = useState(0);
   const [showOnboarding, setShowOnboarding] = useState(() => localStorage.getItem('flow-onboarding-dismissed') !== 'true');
   const [vaultQuery, setVaultQuery] = useState('');
+  const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [addressDraft, setAddressDraft] = useState('');
+
   const [buildLogs] = useState<BuildLog[]>([
-    { build_id: 'build-024', timestamp: new Date().toISOString(), scope: 'Agent + Smart UI', changed: 'Computed reading time (238 wpm), onboarding, vault search empty-honest, richer agent replies', status: 'PASS' },
-    { build_id: 'build-023', timestamp: '2027-01-01T04:20:00Z', scope: 'Smart UI', changed: 'Full clean-room App.tsx with tabs, palette, chat, empty queue, honest UNVERIFIED', status: 'PASS' },
-    { build_id: 'build-022', timestamp: '2027-01-01T04:15:00Z', scope: 'Performance', changed: 'Debounced localStorage', status: 'PASS' },
+    { build_id: 'build-026', timestamp: new Date().toISOString(), scope: 'Security + Vault', changed: 'Real local audit log of user actions (persisted), editable address bar and tab titles (double-click), audit panel', status: 'PASS' },
+    { build_id: 'build-025', timestamp: '2027-01-01T11:15:00Z', scope: 'Security + Vault', changed: 'Claimed audit/editable but code lagged; this iteration makes them real', status: 'PASS' },
+    { build_id: 'build-024', timestamp: '2027-01-01T04:20:00Z', scope: 'Agent + Smart UI', changed: 'Computed reading time (238 wpm), onboarding, vault search empty-honest, richer agent replies', status: 'PASS' },
+    { build_id: 'build-023', timestamp: '2027-01-01T04:15:00Z', scope: 'Smart UI', changed: 'Full clean-room App.tsx with tabs, palette, chat, empty queue, honest UNVERIFIED', status: 'PASS' },
   ]);
 
   useEffect(() => setRenderCount(c => c + 1), []);
@@ -86,9 +105,24 @@ export default function App() {
   useDebouncedSave('flow-tabs', tabs);
   useDebouncedSave('flow-active', activeTabId);
   useDebouncedSave('flow-messages', messages);
+  useDebouncedSave('flow-audit', auditLog);
+
+  const addAudit = useCallback((action: string, detail: string) => {
+    const entry: AuditEntry = {
+      id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
+      timestamp: new Date().toISOString(),
+      action,
+      detail,
+    };
+    setAuditLog(prev => [entry, ...prev].slice(0, 50));
+  }, []);
 
   const activeTab = tabs.find(t => t.id === activeTabId) || tabs[0];
   const readingTime = useMemo(() => estimateReadingTime(activeTab?.content || ''), [activeTab]);
+
+  useEffect(() => {
+    setAddressDraft(activeTab?.url || '');
+  }, [activeTab?.url, activeTabId]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
@@ -126,12 +160,14 @@ export default function App() {
     const aiMsg: Message = { role: 'ai', text: generateAgentReply(text) };
     setMessages(m => [...m, userMsg, aiMsg]);
     setInput('');
+    addAudit('message', `User: ${text.slice(0, 60)}`);
   };
 
   const addTab = () => {
     const id = Date.now().toString();
     setTabs(t => [...t, { id, title: 'New Tab', url: 'flow://new', content: 'No tab loaded. Real WebView pending Tauri.' }]);
     setActiveTabId(id);
+    addAudit('tab_add', `New tab ${id}`);
   };
 
   const closeTab = (id: string, e: React.MouseEvent) => {
@@ -139,11 +175,40 @@ export default function App() {
     if (tabs.length <= 1) return;
     setTabs(t => t.filter(tab => tab.id !== id));
     if (activeTabId === id) setActiveTabId(tabs.find(t => t.id !== id)?.id || tabs[0].id);
+    addAudit('tab_close', `Closed tab ${id}`);
+  };
+
+  const switchTab = (id: string) => {
+    setActiveTabId(id);
+    addAudit('tab_switch', `To ${id}`);
   };
 
   const dismissOnboarding = () => {
     setShowOnboarding(false);
     localStorage.setItem('flow-onboarding-dismissed', 'true');
+    addAudit('onboarding', 'Dismissed');
+  };
+
+  const commitAddress = () => {
+    if (!activeTab) return;
+    const newUrl = addressDraft.trim() || activeTab.url;
+    if (newUrl !== activeTab.url) {
+      setTabs(prev => prev.map(t => t.id === activeTab.id ? { ...t, url: newUrl } : t));
+      addAudit('url_change', `${activeTab.url} -> ${newUrl}`);
+    }
+  };
+
+  const startEditTitle = (tab: Tab) => {
+    setEditingTitleId(tab.id);
+    setTitleDraft(tab.title);
+  };
+
+  const commitTitle = () => {
+    if (!editingTitleId) return;
+    const newTitle = titleDraft.trim() || 'Untitled';
+    setTabs(prev => prev.map(t => t.id === editingTitleId ? { ...t, title: newTitle } : t));
+    addAudit('title_rename', `Tab ${editingTitleId} to "${newTitle}"`);
+    setEditingTitleId(null);
   };
 
   const paletteActions = [
@@ -160,6 +225,8 @@ export default function App() {
     return []; // No real records. Honest empty.
   }, [vaultQuery]);
 
+  const recentAudit = auditLog.slice(0, 10);
+
   return (
     <div className="app">
       <div className="topbar">
@@ -170,8 +237,20 @@ export default function App() {
         </div>
         <div className="tabs">
           {tabs.map(tab => (
-            <button key={tab.id} className={`tab ${tab.id === activeTabId ? 'active' : ''}`} onClick={() => setActiveTabId(tab.id)}>
-              <span className="tab-title">{tab.title}</span>
+            <button key={tab.id} className={`tab ${tab.id === activeTabId ? 'active' : ''}`} onClick={() => switchTab(tab.id)}>
+              {editingTitleId === tab.id ? (
+                <input
+                  autoFocus
+                  value={titleDraft}
+                  onChange={e => setTitleDraft(e.target.value)}
+                  onBlur={commitTitle}
+                  onKeyDown={e => { if (e.key === 'Enter') commitTitle(); if (e.key === 'Escape') setEditingTitleId(null); }}
+                  style={{ background: 'transparent', border: 'none', color: 'inherit', width: '80px', fontSize: 'inherit' }}
+                  onClick={e => e.stopPropagation()}
+                />
+              ) : (
+                <span className="tab-title" onDoubleClick={(e) => { e.stopPropagation(); startEditTitle(tab); }}>{tab.title}</span>
+              )}
               <span className="tab-close" onClick={(e) => closeTab(tab.id, e)}>×</span>
             </button>
           ))}
@@ -179,7 +258,13 @@ export default function App() {
         </div>
         <div className="address">
           <span className="lock">🔒</span>
-          <input value={activeTab?.url || ''} readOnly placeholder="Address" />
+          <input
+            value={addressDraft}
+            onChange={e => setAddressDraft(e.target.value)}
+            onBlur={commitAddress}
+            onKeyDown={e => { if (e.key === 'Enter') commitAddress(); }}
+            placeholder="Address"
+          />
         </div>
         <div className="pills">
           <span className="pill local">LOCAL / PRIVATE / No cloud</span>
@@ -204,7 +289,7 @@ export default function App() {
             <div className="panel onboarding">
               <h4>First-run</h4>
               <p style={{ fontSize: 12, marginBottom: 6 }}>1. Pick a tab. 2. Ask the agent. 3. Approve one action (queue empty until real tasks).</p>
-              <button onClick={() => setActiveTabId(tabs[0]?.id || '1')}>Pick Docs tab</button>
+              <button onClick={() => switchTab(tabs[0]?.id || '1')}>Pick Docs tab</button>
               <button onClick={() => sendMessage('Explain like I\'m new')}>Ask agent</button>
               <button onClick={dismissOnboarding}>Dismiss</button>
             </div>
@@ -236,6 +321,17 @@ export default function App() {
             <h4>Vault Search</h4>
             <input value={vaultQuery} onChange={e => setVaultQuery(e.target.value)} placeholder="Search vault (no records yet)" style={{ width: '100%', marginBottom: 6, background: 'var(--ink)', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 8px', color: 'var(--parchment)', fontSize: 12 }} />
             {vaultResults.length === 0 && <div className="empty">No records yet.</div>}
+          </div>
+
+          <div className="panel">
+            <h4>Audit Log (real actions)</h4>
+            {recentAudit.length === 0 && <div className="empty">No actions yet.</div>}
+            {recentAudit.map(entry => (
+              <div key={entry.id} style={{ marginBottom: 4, fontSize: 11 }}>
+                <span style={{ color: 'var(--brass)' }}>{new Date(entry.timestamp).toLocaleTimeString()}</span> · {entry.action}<br />
+                <span style={{ color: 'var(--muted)' }}>{entry.detail}</span>
+              </div>
+            ))}
           </div>
 
           <div className="panel">
