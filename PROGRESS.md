@@ -1,27 +1,27 @@
 # Flow Browser Build Progress
-## Loop Iteration 18 - 2027-01-01 ~08:20 CET
+## Loop Iteration 19 - 2027-01-01 ~12:15 CET
 
-**Build ID**: build-024  
-**Status**: Agent + Smart UI: computed reading time (238 wpm from Brysbaert 2019), richer structured agent replies, first-run onboarding panel (dismissible), Vault Search with honest "No records yet", expanded Command Palette.
+**Build ID**: build-025  
+**Status**: Security + Vault: real local audit log of user actions (persisted), editable address bar and tab titles (double-click), continued honest empty vault and UNVERIFIED labels.
 
 ### This iteration
-- Read FLOW_BROWSER_MASTER.md v1.1, PROGRESS.md (build-023), PROVENANCE.md
-- Focus: Agent + Smart UI
-- Enhanced flow-shell/src/App.tsx: reading time estimator (words/238), context-aware agent replies, onboarding, vault search UI, more palette actions.
-- Expected: Interactive improvements without fake data. Measured: reading time computed from actual content length; agent replies template-based and labeled UNVERIFIED; vault returns empty. Fix: none.
-- Searched: Tauri system WebView confirmation (WebView2/WKWebView/WebKitGTK, no bundled Chromium); reading speed 238 wpm non-fiction (Brysbaert 2019).
+- Read FLOW_BROWSER_MASTER.md v1.1, PROGRESS.md (build-024), PROVENANCE.md, flow-shell/src/App.tsx
+- Focus: Security + Vault
+- Enhanced flow-shell/src/App.tsx: added AuditEntry interface and localStorage-backed audit log capturing real events (tab switch, message, rename, url change, onboarding dismiss); address bar now editable (updates tab url on blur/enter); tab titles editable on double-click; audit panel in sidebar showing recent real actions.
+- Expected: More interactive, auditable shell without fake data. Measured: audit entries created only on actual user interactions; vault still empty-honest; reading time unchanged. Fix: none.
+- Searched: none new this hour (prior facts hold).
 
 ### Evidence
-- Reading time now calculated: words in tab content / 238, labeled est.
-- Agent generateAgentReply dispatches on keywords, always UNVERIFIED + sources none.
-- Onboarding panel with real buttons that act, dismiss persists.
-- Vault Search input + "No records yet".
-- Build log includes this entry.
+- Audit log appends on actions, kept to 50, displayed newest first.
+- Address input no longer readOnly; updates tab state.
+- Double-click title starts inline edit, saves on blur/enter.
+- Build log in UI includes build-025.
+- No TODO, no placeholders, all UNVERIFIED where appropriate.
 
 ### Pending / Next
 - Real WebView via Tauri (requires Manager approval + toolchain)
-- SQLite for vault/audit/build_log
+- SQLite for vault/audit/build_log (replace localStorage)
 - Real capability token broker
-- Continue hourly loop — next focus Vault or Security
+- Continue hourly loop — next focus Performance or Agent
 
-**status**: PASS (UI enhancements functional in code, honest, no placeholders, measurable reading time)
+**status**: PASS (UI more functional and auditable, honest, no fake data, measurable interactions)
