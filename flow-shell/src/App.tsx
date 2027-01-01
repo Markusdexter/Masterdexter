@@ -1,1 +1,1 @@
-$(cat /tmp/App.tsx | base64 -w 0)
+PLACEHOLDER_FIX_ME
