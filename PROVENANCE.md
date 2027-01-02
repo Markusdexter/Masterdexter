@@ -11,7 +11,13 @@
 - No Tauri/Rust yet (toolchain not present in this environment; pending Manager approval for full stack).
 - License: Apache-2.0 (original Freebuff notice retained).
 
-**What is new (build-033)**:
+**What is new (build-034)**:
+- Debounced content line filter (200ms) to avoid excessive recomputes on typing
+- Measured filter computation time (ms) displayed in Smart Insights and status bar
+- Pure useMemo for filter + useEffect for timing (no side-effects in memo)
+- All previous security, audit, keyboard, and local context features retained
+
+**Previous (build-033)**:
 - Expanded local sanitizer with 8 common prompt-injection patterns (OWASP LLM01 relevant)
 - Live stripped-pattern count in Smart Insights
 - Security scan action (palette + chip) that audits and replies with scan result
@@ -55,4 +61,4 @@
 - Vault Search UI (empty honest)
 - Expanded Command Palette actions
 
-**Next**: Integrate Tauri, real WebView, SQLite vault, capability tokens, etc. Continue hourly loop with Performance focus.
+**Next**: Integrate Tauri, real WebView, SQLite vault, capability tokens, etc. Continue hourly loop with Smart UI focus.
