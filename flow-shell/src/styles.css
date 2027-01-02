@@ -1,1 +1,60 @@
-PLACEHOLDER_STYLES
+:root {
+  --ink: #0A0A0B;
+  --parchment: #F8F6F1;
+  --brass: #C9A86A;
+  --emerald: #10B981;
+  --amber: #F59E0B;
+  --surface: #141416;
+  --muted: #A1A1AA;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ink); color: var(--parchment); font-family: system-ui, -apple-system, sans-serif; }
+
+.app { display: flex; flex-direction: column; height: 100vh; }
+
+.topbar { display: flex; align-items: center; background: var(--surface); padding: 8px; gap: 12px; border-bottom: 1px solid #222; }
+.tabs { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
+.tab { background: #222; border: none; color: var(--parchment); padding: 6px 12px; border-radius: 6px 6px 0 0; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+.tab.active { background: var(--brass); color: #111; }
+.close { opacity: 0.6; }
+.newtab { background: transparent; border: 1px dashed #444; color: var(--muted); padding: 6px 10px; cursor: pointer; }
+.address { display: flex; align-items: center; flex: 2; background: #1a1a1c; border-radius: 6px; padding: 4px 8px; }
+.address input { background: transparent; border: none; color: var(--parchment); flex: 1; outline: none; }
+.pills { display: flex; gap: 8px; }
+.pill { padding: 4px 8px; border-radius: 12px; font-size: 12px; }
+.pill.local { background: var(--emerald); color: #111; }
+.pill.build { background: var(--brass); color: #111; }
+
+.insights { display: flex; gap: 16px; align-items: center; padding: 8px 12px; background: #111; font-size: 13px; border-bottom: 1px solid #222; }
+.insight-bar { height: 6px; background: #333; border-radius: 3px; width: 100px; display: inline-block; margin-left: 8px; overflow: hidden; }
+.insight-bar > div { height: 100%; background: var(--brass); }
+
+.main { display: flex; flex: 1; overflow: hidden; }
+.content { flex: 2; padding: 16px; overflow: auto; background: #0e0e10; }
+.content pre { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 14px; line-height: 1.5; }
+.sidebar { flex: 1; background: var(--surface); border-left: 1px solid #222; display: flex; flex-direction: column; overflow: auto; }
+.onboarding { padding: 12px; background: #1a1a1c; border-bottom: 1px solid #333; }
+.onboarding button { margin: 4px; padding: 6px 10px; background: var(--brass); border: none; border-radius: 4px; cursor: pointer; }
+.chat { flex: 1; display: flex; flex-direction: column; padding: 12px; }
+.messages { flex: 1; overflow-y: auto; }
+.msg { margin: 8px 0; padding: 8px; border-radius: 6px; }
+.msg.user { background: #222; }
+.msg.agent { background: #1a2a1a; }
+.sources { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.chips { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+.chips button { background: #333; color: var(--parchment); border: none; padding: 4px 8px; border-radius: 12px; font-size: 12px; cursor: pointer; }
+.chat input { background: #111; border: 1px solid #333; color: var(--parchment); padding: 8px; border-radius: 6px; margin-bottom: 8px; }
+.chat button { margin-right: 8px; background: var(--brass); border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; }
+
+.agent-console { padding: 12px; border-top: 1px solid #333; font-size: 13px; }
+.agent-console button { margin: 4px; background: #333; color: white; border: none; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+.agent-console ul { list-style: none; padding: 0; max-height: 120px; overflow: auto; }
+
+.palette { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; }
+.palette-inner { background: var(--surface); padding: 16px; border-radius: 12px; width: 400px; display: flex; flex-direction: column; gap: 8px; }
+.palette-inner input { padding: 10px; background: #111; border: 1px solid #333; color: white; border-radius: 6px; }
+.palette-inner button { text-align: left; background: #222; border: none; color: white; padding: 8px; border-radius: 4px; cursor: pointer; }
+.palette-inner button:hover { background: var(--brass); color: #111; }
+
+.status { display: flex; gap: 16px; padding: 6px 12px; background: #0a0a0b; border-top: 1px solid #222; font-size: 12px; color: var(--muted); }
